@@ -171,7 +171,7 @@ wheels = [
 
 [[package]]
 name = "bdpinf"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "." }
 dependencies = [
     { name = "altair" },
@@ -218,7 +218,7 @@ gpu = [
 [package.metadata]
 requires-dist = [
     { name = "altair", specifier = ">=6.0.0" },
-    { name = "bdsurv", git = "ssh://git@github.com/jaycrick/bdsurv.git?rev=b9f8946" },
+    { name = "bdsurv", git = "ssh://git@github.com/jaycrick/bdsurv.git?rev=427b13c" },
     { name = "beartype", specifier = ">=0.19.0" },
     { name = "itables", specifier = ">=2.7.0" },
     { name = "jax", specifier = ">=0.4.38" },
@@ -260,8 +260,8 @@ gpu = [
 
 [[package]]
 name = "bdsurv"
-version = "0.3.0"
-source = { git = "ssh://git@github.com/jaycrick/bdsurv.git?rev=b9f8946#b9f89461574f7639217d9e8ee375c26897aefb81" }
+version = "0.4.0"
+source = { git = "ssh://git@github.com/jaycrick/bdsurv.git?rev=427b13c#427b13cb1817d578a6e95dbbe0cbf781e56f9e20" }
 dependencies = [
     { name = "jax" },
     { name = "numpy" },
