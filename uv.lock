@@ -218,7 +218,7 @@ gpu = [
 [package.metadata]
 requires-dist = [
     { name = "altair", specifier = ">=6.0.0" },
-    { name = "bdsurv", git = "ssh://git@github.com/jaycrick/bdsurv.git?rev=67ff509" },
+    { name = "bdsurv", git = "https://github.com/jaycrick/bdsurv?tag=v0.6.0" },
     { name = "beartype", specifier = ">=0.19.0" },
     { name = "itables", specifier = ">=2.7.0" },
     { name = "jax", specifier = ">=0.4.38" },
@@ -260,8 +260,8 @@ gpu = [
 
 [[package]]
 name = "bdsurv"
-version = "0.5.0"
-source = { git = "ssh://git@github.com/jaycrick/bdsurv.git?rev=67ff509#67ff509d40a472a42d5144e79b2b12ebde7f907a" }
+version = "0.6.0"
+source = { git = "https://github.com/jaycrick/bdsurv?tag=v0.6.0#3482686a7247af40a2a11c9ddd8fe7470fd70395" }
 dependencies = [
     { name = "jax" },
     { name = "numpy" },
