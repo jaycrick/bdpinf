@@ -82,3 +82,17 @@ class TestValidation:
         assert len(out_br) == n
         assert len(out_dr) == n
         assert len(out_t) == n
+
+    @pytest.mark.parametrize("times", [[1.0, 1.0, 2.0], [1.0, 2.0, 2.0]])
+    def test_validate_raises_for_equal_adjacent_times(self, times: list[float]) -> None:
+        n = len(times)
+        with pytest.raises(ValueError, match="strictly increasing"):
+            normalize_and_validate_inputs(
+                birth_rates=[0.01] * n, death_rates=[0.003] * n, times=times
+            )
+
+    def test_validate_raises_for_leading_zero_time(self) -> None:
+        with pytest.raises(ValueError, match="times must be"):
+            normalize_and_validate_inputs(
+                birth_rates=[0.01, 0.01], death_rates=[0.003, 0.003], times=[0.0, 1.0]
+            )
