@@ -2,6 +2,7 @@
 
 import pickle
 
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
@@ -590,6 +591,23 @@ class TestFitSubsetsBayesian:
             n_jobs=2,
         )
         assert set(r1.keys()) == set(r2.keys())
+
+    def test_verbose_is_forwarded_to_joblib(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: dict[str, object] = {}
+        real_parallel = joblib.Parallel
+
+        def recorder(*args: object, **kwargs: object) -> object:
+            seen.update(kwargs)
+            return real_parallel(*args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(joblib, "Parallel", recorder)
+        fit_subsets_bayesian(
+            [], mcmc_config=_minimal_mcmc_config(), n_jobs=1, verbose=7
+        )
+        assert seen["verbose"] == 7
+        assert seen["n_jobs"] == 1
 
     @pytest.mark.slow
     def test_empty_config_list_returns_empty_dict(self) -> None:

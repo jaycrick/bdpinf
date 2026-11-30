@@ -585,6 +585,7 @@ def fit_subsets_bayesian(
     model_seed: int = 42,
     n_jobs: int = -1,
     mle_perturb_std: float = 0.1,
+    verbose: int = 0,
 ) -> dict[str, dict[str, Any]]:
     """Fit Bayesian birth-death models to multiple subsets in parallel.
 
@@ -611,6 +612,9 @@ def fit_subsets_bayesian(
         Number of parallel workers (``-1`` = all cores, default ``-1``).
     mle_perturb_std : float
         Standard deviation of the MLE initial-parameter perturbation.
+    verbose : int
+        joblib verbosity: 0 is silent;
+        higher values print progress messages (see ``joblib.Parallel``).
 
     Returns
     -------
@@ -629,7 +633,7 @@ def fit_subsets_bayesian(
         <= set(c.subset.frame.columns)
     ]
 
-    results: list[dict[str, Any]] = Parallel(n_jobs=n_jobs)(  # type: ignore[assignment]
+    results: list[dict[str, Any]] = Parallel(n_jobs=n_jobs, verbose=verbose)(  # type: ignore[assignment]
         delayed(fit_subset_bayesian)(
             c,
             mcmc_config=mcmc_config,
