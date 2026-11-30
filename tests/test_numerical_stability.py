@@ -2,9 +2,12 @@
 
 import math
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from bdpinf.models import math_general
 from bdpinf.models.math_extinction import calculate_extinction_pr
 from bdpinf.models.math_nested import (
     nested_terms,
@@ -12,6 +15,7 @@ from bdpinf.models.math_nested import (
     spine_log_density,
 )
 from bdpinf.models.math_populations import calculate_populations_log_lik
+from bdpinf.models.rate_functions import PiecewiseConstantRate
 
 
 class TestNumericalStability:
@@ -67,6 +71,60 @@ class TestNumericalStability:
         assert math.isfinite(float(ll)) or float(ll) == float("-inf"), (
             f"Expected finite or -inf, got {ll}"
         )
+
+
+_UNEVEN_TIMES = [
+    ([1e-8, 1e3], [0.9, 0.02], [0.4, 0.05]),
+    ([1e3, 1e3 + 1e-8], [0.02, 0.9], [0.05, 0.4]),
+    ([1e-8, 1e3], [1.5, 0.01], [0.2, 0.01]),
+]
+
+
+class TestUnevenEpochs:
+    """Two-epoch likelihoods with very uneven epoch durations."""
+
+    @pytest.mark.parametrize(("times", "birth", "death"), _UNEVEN_TIMES)
+    def test_exact_finite_and_matches_quadrature(
+        self, times: list[float], birth: list[float], death: list[float]
+    ) -> None:
+        t, lam, mu = jnp.array(times), jnp.array(birth), jnp.array(death)
+        t0, t1 = times
+        big_t = t1
+        births = np.array(
+            [0.5 * t0, t0 + 0.3 * (t1 - t0), t0 + 0.9 * (t1 - t0), 0.1 * t0]
+        )
+        epochs = np.searchsorted(times, births, side="left")
+        assert set(epochs) == {0, 1}
+        ages = jnp.array(big_t - births)
+        exact = nested_terms(lam, mu, t)
+        quad = math_general.general_terms(
+            PiecewiseConstantRate(lam, t), PiecewiseConstantRate(mu, t)
+        )
+        for fn in (
+            math_general.non_spine_log_density,
+            math_general.spine_log_density,
+        ):
+            a, b = np.asarray(fn(exact, ages)), np.asarray(fn(quad, ages))
+            assert np.all(np.isfinite(a))
+            np.testing.assert_allclose(a, b, rtol=1e-8, atol=1e-8)
+
+    @pytest.mark.parametrize(("times", "birth", "death"), _UNEVEN_TIMES)
+    def test_one_age_per_epoch_value_and_grad_finite(
+        self, times: list[float], birth: list[float], death: list[float]
+    ) -> None:
+        t0, t1 = times
+        births = np.array([0.5 * t0, 0.5 * (t0 + t1)])
+        assert list(np.searchsorted(times, births, side="left")) == [0, 1]
+        t = jnp.array(times)
+        ages = jnp.array(t1 - births)
+        lam0, mu0 = jnp.array(birth), jnp.array(death)
+
+        def total(lam: jax.Array, mu: jax.Array) -> jax.Array:
+            return non_spine_log_density(nested_terms(lam, mu, t), ages).sum()
+
+        assert np.isfinite(float(total(lam0, mu0)))
+        for grad in jax.grad(total, argnums=(0, 1))(lam0, mu0):
+            assert np.all(np.isfinite(np.asarray(grad)))
 
 
 @pytest.mark.slow
