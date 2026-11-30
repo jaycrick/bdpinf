@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `inference`: `FitMethod`, `FitResultMethod` and `KnotMethod` Literal types annotate `fit(method=...)`, `FitResult.method` and `KnotFitResult.method`.
+
 ## [0.9.1] - 2026-12-01
 
 ### Changed

@@ -21,7 +21,7 @@ import logging
 import math
 import warnings
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple, get_args
 
 import jax
 import jax.numpy as jnp
@@ -53,7 +53,9 @@ from bdpinf.models.validation import normalize_and_validate_inputs
 from bdpinf.utils import ensure_1d_tensor
 
 __all__ = [
+    "FitMethod",
     "FitResult",
+    "FitResultMethod",
     "StartSummary",
     "fit",
     "get_crude_parameter_estimates",
@@ -72,7 +74,10 @@ _BOUNDARY_LOG_RATE = -12.0
 For a rate with a minimum value this is the log of its excess over the minimum.
 """
 
-_METHODS = ("trust-exact", "L-BFGS-B")
+FitMethod = Literal["trust-exact", "L-BFGS-B"]
+FitResultMethod = Literal["trust-exact", "L-BFGS-B", "SLSQP+KKT"]
+
+_METHODS: tuple[str, ...] = get_args(FitMethod)
 _MIN_GROUP = 2
 _THOROUGH_STARTS = 5
 
@@ -130,8 +135,9 @@ class FitResult:
         Optimiser iterations and objective evaluations of the selected start.
     message : str
         Optimiser termination message.
-    method : str
-        Optimiser that produced the result.
+    method : FitResultMethod
+        Optimiser that produced the result: a :data:`FitMethod`, or
+        ``"SLSQP+KKT"`` after the constrained post-step.
     nll_history : list[float]
         Negative log-likelihood after each iteration of the selected start.
     starts : list[StartSummary]
@@ -175,7 +181,7 @@ class FitResult:
     n_iter: int
     n_function_evals: int
     message: str
-    method: str
+    method: FitResultMethod
     nll_history: list[float]
     starts: list[StartSummary]
     free_values: NDArray[np.float64]
@@ -464,7 +470,7 @@ class _RunOutcome:
     n_iter: int
     n_evals: int
     message: str
-    method: str
+    method: FitResultMethod
     history: list[float]
 
 
@@ -473,7 +479,7 @@ def _run_optimizer(
     value_and_grad: Any,
     hessian: Any,
     *,
-    method: str,
+    method: FitMethod,
     grad_tol: float,
     max_iter: int,
 ) -> _RunOutcome:
@@ -532,7 +538,7 @@ def _optimise_start(
     value_and_grad: Any,
     hessian: Any,
     *,
-    method: str,
+    method: FitMethod,
     grad_tol: float,
     max_iter: int,
 ) -> _RunOutcome:
@@ -860,7 +866,7 @@ def _run_starts(
     problem: _Problem,
     starts: list[tuple[NDArray[np.float64], bool]],
     *,
-    method: str,
+    method: FitMethod,
     max_iter: int,
 ) -> tuple[list[_RunOutcome], list[StartSummary]]:
     """Optimise from every start, returning the outcomes and one summary per start."""
@@ -1073,7 +1079,7 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
     *,
     constraints: Constraints | None = None,
     init: InitSpec | None = None,
-    method: str = "trust-exact",
+    method: FitMethod = "trust-exact",
     n_starts: int | None = None,
     thorough: bool = False,
     perturb_std: float = 0.3,
@@ -1104,8 +1110,8 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         fit warm-starting a piecewise-linear one), or a ``(birth, death)`` pair
         of rate functions.
         By default constant rates from :func:`moment_initial_rates`.
-    method : {"trust-exact", "L-BFGS-B"}
-        Primary optimiser.
+    method : FitMethod
+        Primary optimiser, ``"trust-exact"`` or ``"L-BFGS-B"``.
         The other one is the fallback if the primary stalls.
     n_starts : int, optional
         Number of starts (default 1, or 5 with ``thorough``).
