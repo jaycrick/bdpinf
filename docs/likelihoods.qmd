@@ -30,10 +30,14 @@ The implementation supports:
 
 ## Inputs
 
-- $\lambda$ (or $\lambda_k$): birth rate(s), positive.
-- $\mu$ (or $\mu_k$): death rate(s), positive.
+- $\lambda$ (or $\lambda_k$): birth rate(s), non-negative.
+- $\mu$ (or $\mu_k$): death rate(s), non-negative.
 - $t_i$: ages, $0 \le t_i \le T$.
 - $T$ (or $T_k$): observation time(s); for multi-epoch, strictly increasing epoch ends.
+
+The rate check (`normalize_and_validate_inputs` in `bdpinf.models.validation`, on by default through `ValidationConfig.require_rates_non_negative`)
+rejects only negative values, so zero is accepted for either rate, in any epoch.
+Times, by contrast, must be strictly positive.
 
 The function returns a scalar log-likelihood:
 
@@ -167,12 +171,82 @@ The function performs input checks and returns $-\infty$ on numerical invalidity
 - non-increasing epoch times raise a `ValueError`,
 - non-finite intermediate values return $-\infty$.
 
-Zero rates are legitimate (no births in an epoch gives density zero for ages born then).
+Zero rates are accepted, because validation rejects only negative rates (see Inputs).
+For example, no births in an epoch gives density zero for ages born then.
 Internally a finite log-zero keeps cumulative log-sums and gradients finite,
 and public results are mapped back to $-\infty$.
 Multi-epoch rates that repeat the same value across epochs agree with the single-epoch formula to machine precision.
 
+## Epoch structure
+
+Piecewise-constant rates split $(0, T]$ into epochs $(\tau_{k-1}, \tau_k]$ with $\tau_0 = 0$ and $\tau_K = T$.
+An individual of age $a$ was born at time $T - a$,
+so its age is mapped to the epoch containing $T - a$ (the code uses a `searchsorted` on the epoch ends).
+
+```{mermaid}
+flowchart LR
+    E1["epoch 1<br/>(0, τ₁]<br/>rates (λ₁, μ₁)"] --> E2["epoch 2<br/>(τ₁, τ₂]<br/>rates (λ₂, μ₂)"]
+    E2 --> D["..."]
+    D --> EK["epoch K<br/>(τ<sub>K-1</sub>, T]<br/>rates (λ<sub>K</sub>, μ<sub>K</sub>)"]
+    EK --> OBS["observation at T"]
+    OBS -. "age a, birth time T - a" .-> E2
+```
+
+## Range-censored ages
+
+When ages are only known to lie in ranges, `AgeData.from_ranges(lower_ages, upper_ages, end_time)` builds the data.
+Each observation $[lo, hi]$ contributes the age density averaged uniformly over the range,
+$(1/w)\int_{lo}^{hi} f(a)\,da$ with $w = hi - lo$
+(the module docstring of `bdpinf.models.math_age_masses`).
+The spine is always marginalised over, and duplicate ranges are merged into counts.
+Ranges are not clipped, because the data cannot know the support of the birth rate.
+
+For piecewise-constant rates the range masses have closed forms (`closed_form_log_masses`), with no quadrature.
+For the non-spine age, $G(s) = (\mathcal W(s) - 1)\,e^{-M(s,T]}$ has $G' = \lambda\mathcal W e^{-M}$, so
+
+$$
+  \Pr(lo \le A \le hi) = \frac{G(T-lo) - G(T-hi)}{\mathcal W(T) - 1}.
+$$
+
+The spine mass has an analogous closed form, and the range containing $T$ takes the founder's atom $\Pr(A^*=T)$.
+Other rates use cumulative-function masses (`cdf_log_masses`),
+and `range_log_masses(..., quadrature=True)` integrates the densities numerically as a cross-check.
+Averaging over a range makes the likelihood continuous in an epoch boundary (a knot),
+where the exact-age likelihood jumps when the knot crosses an observed $T - a$.
+
+## Quadrature for general rates
+
+For rates that are not piecewise constant (linear, exponential, quadratic, sinusoidal, splines, logistic),
+`bdpinf.models.math_general` evaluates the same $\mathcal W$ relations by quadrature.
+`general_terms(birth, death)` cuts $(0, T]$ at the breakpoints of the two rates
+and integrates $J_\mu = \int \mu\,e^{-\Gamma(0,t]}\,dt$ and $J_\lambda = \int \lambda\,e^{-\Gamma(0,t]}\,dt$ on each segment by Gauss-Legendre quadrature,
+accumulating in log space with `cumlogsumexp`.
+This is done once per likelihood call; each age then needs two short partial-segment quadratures.
+`terms_for(birth, death)` picks the exact `math_nested` backend for piecewise-constant rates on shared epochs and quadrature otherwise,
+and the density functions accept either kind of terms.
+
+The quadrature is spectrally accurate while $\Gamma$ varies by at most a few tens within a segment.
+For extreme rates (a rate times its segment length in the hundreds or more) one panel cannot resolve the integrand,
+which is one reason piecewise-constant rates keep the exact path.
+
+## More than one initial individual
+
+The process starts from `initial_population` individuals at time 0 (default 1).
+For `initial_population` $> 1$ the population-count term takes a different path in `bdpinf.models.math_populations`:
+a sum over a fixed-width vector of length `initial_population`, vectorised over the counts with `jax.vmap`,
+and the probability of a zero count is `initial_population` times the log extinction probability.
+The explicit form of that sum is not yet written down in the code documentation, so it is not repeated here.
+
+Two restrictions apply, both raised as `ValueError`:
+
+- `condition_on_survival=True` is only defined for `initial_population == 1` (`check_conditioning`),
+  so pass `condition_on_survival=False` for several founders.
+- The Bayesian model does not support the unknown-spine marginal for `initial_population > 1`,
+  so provide explicit `spine_ages` or use `is_ordered=True`.
+
 ## Example
+
+A single epoch:
 
 ```python
 import jax.numpy as jnp
@@ -187,6 +261,24 @@ T = jnp.array([120.0])
 terms = nested_terms(birth_rates_val, death_rates_val, T)
 log_lik = non_spine_log_density(terms, ages).sum()
 ```
+
+### Two epochs
+
+The birth rate rises from 0.02 to 0.03 at $\tau_1 = 50$, and the death rate stays at 0.01, with $T = 120$.
+The epoch ends are passed as `times`, ending at $T$.
+
+```python
+birth = jnp.array([0.02, 0.03])
+death = jnp.array([0.01, 0.01])
+times = jnp.array([50.0, 120.0])
+
+terms = nested_terms(birth, death, times)
+log_lik = non_spine_log_density(terms, ages).sum()
+# Running this gives log_lik = -15.898094253791777.
+```
+
+The ages 15 and 60 were born at times 105 and 60, both in epoch 2,
+and the age 95 was born at time 25, in epoch 1.
 
 ## Related functions
 
