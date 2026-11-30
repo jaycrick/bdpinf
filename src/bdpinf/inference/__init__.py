@@ -13,7 +13,9 @@ from .bayesian import (
 )
 from .constraints import CompiledConstraints, Constraints
 from .fitting import (
+    FitMethod,
     FitResult,
+    FitResultMethod,
     fit,
     get_crude_parameter_estimates,
     moment_initial_rates,
@@ -21,6 +23,7 @@ from .fitting import (
 )
 from .knots import (
     KnotFitResult,
+    KnotMethod,
     MethodResult,
     evenly_spaced_knots,
     fit_knots,
@@ -66,9 +69,12 @@ __all__ = [
     "BirthDeathModel",
     "CompiledConstraints",
     "Constraints",
+    "FitMethod",
     "FitResult",
+    "FitResultMethod",
     "FreeKnots",
     "KnotFitResult",
+    "KnotMethod",
     "MethodResult",
     "Param",
     "PiecewiseConstantModel",

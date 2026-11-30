@@ -55,7 +55,7 @@ import os
 import time
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Literal, get_args
 
 import jax
 import numpy as np
@@ -70,6 +70,7 @@ from bdpinf.inference.rate_models import BirthDeathModel, FreeKnots
 
 __all__ = [
     "KnotFitResult",
+    "KnotMethod",
     "MethodResult",
     "evenly_spaced_knots",
     "fit_knots",
@@ -80,7 +81,9 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-_THOROUGH_METHODS = ("brent", "de-profile", "grid-newton")
+KnotMethod = Literal["brent", "de-profile", "grid-newton"]
+
+_THOROUGH_METHODS: tuple[KnotMethod, ...] = get_args(KnotMethod)
 _MAX_BRENT_SWEEPS = 5
 _N_NEWTON_STARTS = 3
 _DE_MAXITER = 15
@@ -150,7 +153,7 @@ class KnotFitResult:
         Selected knot times, increasing.
     log_likelihood : float
         Maximised log-likelihood.
-    method : str
+    method : KnotMethod
         The method whose placement was selected.
     method_results : dict[str, MethodResult]
         What every method found.
@@ -177,7 +180,7 @@ class KnotFitResult:
     fit: FitResult
     knot_times: NDArray[np.float64]
     log_likelihood: float
-    method: str
+    method: KnotMethod
     method_results: dict[str, MethodResult]
     n_candidates: int = 0
     n_polish: int = 0
