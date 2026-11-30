@@ -121,29 +121,6 @@ def canonical_single_epoch_params() -> dict[str, Any]:
     }
 
 
-# Utility functions for testing
-MAX_RATE_VALUE = 100
-
-
-def assert_valid_birth_death_rates(birth_rate: float, death_rate: float) -> None:
-    """Assert that birth and death rates are valid."""
-    assert birth_rate > 0, f"Birth rate must be positive: {birth_rate}"
-    assert death_rate > 0, f"Death rate must be positive: {death_rate}"
-    assert birth_rate < MAX_RATE_VALUE, f"Birth rate seems too large: {birth_rate}"
-    assert death_rate < MAX_RATE_VALUE, f"Death rate seems too large: {death_rate}"
-
-
-def assert_optimization_successful(fit_results: dict[str, Any]) -> None:
-    """Assert that optimization was successful."""
-    assert fit_results["success"], (
-        f"Optimization failed: {fit_results.get('message', 'Unknown error')}"
-    )
-    assert fit_results["birth_rate"] is not None, "Birth rate is None"
-    assert fit_results["death_rate"] is not None, "Death rate is None"
-    assert fit_results["log_likelihood"] is not None, "Log likelihood is None"
-    assert fit_results["log_likelihood"] is not None, "Log likelihood is None"
-
-
 @pytest.fixture
 def simple_records() -> pd.DataFrame:
     """Return a two-generation genealogy (root and one child, both survived).

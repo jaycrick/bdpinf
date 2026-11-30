@@ -97,27 +97,28 @@ _GOLDEN_COMBINED_LL_10AGES_MULTI = -177.7867323299
 class TestRegressionLikelihoods:
     """Golden-value regression tests for core likelihood functions."""
 
-    def test_extinction_pr_golden_supercritical(self) -> None:
-        result = calculate_extinction_pr(_BIRTH, _DEATH, _TIMES)
-        np.testing.assert_allclose(
-            float(result), _GOLDEN_EXTINCTION_SUPERCRITICAL, atol=_ATOL, rtol=0.0
-        )
-
-    def test_extinction_pr_golden_subcritical(self) -> None:
-        lam = jnp.array([0.03], dtype=jnp.float64)
-        mu = jnp.array([0.05], dtype=jnp.float64)
+    @pytest.mark.parametrize(
+        ("lam", "mu", "expected"),
+        [
+            (_BIRTH, _DEATH, _GOLDEN_EXTINCTION_SUPERCRITICAL),
+            (
+                jnp.array([0.03], dtype=jnp.float64),
+                jnp.array([0.05], dtype=jnp.float64),
+                _GOLDEN_EXTINCTION_SUBCRITICAL,
+            ),
+            (
+                jnp.array([0.05], dtype=jnp.float64),
+                jnp.array([0.05], dtype=jnp.float64),
+                _GOLDEN_EXTINCTION_CRITICAL,
+            ),
+        ],
+        ids=["supercritical", "subcritical", "critical"],
+    )
+    def test_extinction_pr_golden(
+        self, lam: jnp.ndarray, mu: jnp.ndarray, expected: float
+    ) -> None:
         result = calculate_extinction_pr(lam, mu, _TIMES)
-        np.testing.assert_allclose(
-            float(result), _GOLDEN_EXTINCTION_SUBCRITICAL, atol=_ATOL, rtol=0.0
-        )
-
-    def test_extinction_pr_golden_critical(self) -> None:
-        lam = jnp.array([0.05], dtype=jnp.float64)
-        mu = jnp.array([0.05], dtype=jnp.float64)
-        result = calculate_extinction_pr(lam, mu, _TIMES)
-        np.testing.assert_allclose(
-            float(result), _GOLDEN_EXTINCTION_CRITICAL, atol=_ATOL, rtol=0.0
-        )
+        np.testing.assert_allclose(float(result), expected, atol=_ATOL, rtol=0.0)
 
     def test_spine_ages_log_lik_golden_single_age(self) -> None:
         result = spine_log_density(nested_terms(_BIRTH, _DEATH, _TIMES), _AGE_750).sum()
