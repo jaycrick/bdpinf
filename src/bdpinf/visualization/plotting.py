@@ -241,7 +241,9 @@ def plot_parameter_consistency(
     )
 
 
-def convergence_chart(ll_history: Sequence[float], *, title: str) -> alt.Chart:
+def convergence_chart(
+    ll_history: Sequence[float], *, title: str | alt.TitleParams
+) -> alt.Chart:
     """Line chart of log-likelihood versus iteration for an optimizer trace.
 
     Parameters
@@ -282,6 +284,9 @@ def save_multi_epoch_convergence_figure(
 ) -> None:
     """Save the log-likelihood convergence trace for one multi-epoch fit.
 
+    A fit that did not converge is plotted too, with a "Not converged"
+    subtitle; only a fit with an empty history is skipped.
+
     Parameters
     ----------
     case_name : str
@@ -296,13 +301,14 @@ def save_multi_epoch_convergence_figure(
 
     """
     nll_history = result.nll_history
-    if not result.success or not nll_history:
+    if not nll_history:
         return
 
     ll_history = [-value for value in nll_history]
-    chart = convergence_chart(
-        ll_history, title=f"{case_name}: Log-likelihood Convergence"
-    )
+    title = f"{case_name}: Log-likelihood Convergence"
+    if not result.success:
+        title = alt.TitleParams(title, subtitle="Not converged")
+    chart = convergence_chart(ll_history, title=title)
     save_chart(
         chart,
         output_slug,

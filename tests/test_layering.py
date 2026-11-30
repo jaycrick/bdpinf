@@ -61,6 +61,7 @@ _LAYERS: dict[str, int] = {
     "bdpinf.visualization.correlation_plots": 8,
     "bdpinf.visualization.figure_manifest": 8,
     "bdpinf.visualization.genealogy": 8,
+    "bdpinf.visualization.likelihood_plots": 8,
     "bdpinf.visualization.plotting": 8,
     "bdpinf.visualization.splitting_plots": 8,
     "bdpinf.visualization": 8,

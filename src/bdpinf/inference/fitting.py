@@ -56,10 +56,14 @@ __all__ = [
     "FitMethod",
     "FitResult",
     "FitResultMethod",
+    "LikelihoodSurface",
+    "ProfileCurve",
     "StartSummary",
     "fit",
     "get_crude_parameter_estimates",
+    "likelihood_surface",
     "moment_initial_rates",
+    "profile_likelihood_curve",
     "profile_likelihood_interval",
 ]
 
@@ -90,6 +94,8 @@ class StartSummary:
     converged: bool
     n_iter: int
     swapped: bool = False
+    params: dict[str, float] = dataclasses.field(default_factory=dict)
+    """Natural-scale parameter values reached by this start, by name."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -862,8 +868,17 @@ def _starting_points(
     return starts
 
 
+def _named_params(
+    model: BirthDeathModel, compiled: CompiledConstraints, x: NDArray[np.float64]
+) -> dict[str, float]:
+    """Natural-scale parameter values by name for a free-parameter vector ``x``."""
+    values = model.canonical(compiled.expand(jnp.asarray(x)))
+    return {n: float(v) for n, v in zip(model.names, values, strict=True)}
+
+
 def _run_starts(
     problem: _Problem,
+    model: BirthDeathModel,
     starts: list[tuple[NDArray[np.float64], bool]],
     *,
     method: FitMethod,
@@ -888,6 +903,7 @@ def _run_starts(
                 converged=out.grad_norm <= problem.grad_tol,
                 n_iter=out.n_iter,
                 swapped=was_swapped,
+                params=_named_params(model, problem.compiled, out.x),
             )
         )
     return outcomes, summaries
@@ -1196,7 +1212,14 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         best = _RunOutcome(
             np.zeros(0), value, 0.0, 0, 1, "no free parameters", method, [value]
         )
-        summaries.append(StartSummary(-value, True, 0))
+        summaries.append(
+            StartSummary(
+                -value,
+                True,
+                0,
+                params=_named_params(model, compiled, np.zeros(0)),
+            )
+        )
         outcomes = [best]
     else:
         first, natural0 = _first_start(problem, init, data, model)
@@ -1210,7 +1233,7 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
             seed=seed,
         )
         outcomes, summaries = _run_starts(
-            problem, starts, method=method, max_iter=max_iter
+            problem, model, starts, method=method, max_iter=max_iter
         )
         best = min(outcomes, key=lambda o: o.nll)
 
@@ -1279,6 +1302,153 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class ProfileCurve:
+    """Profile log-likelihood of one parameter (see :func:`profile_likelihood_curve`).
+
+    Attributes
+    ----------
+    name : str
+        The profiled parameter.
+    values : numpy.ndarray
+        Parameter values at which the likelihood was profiled (ascending).
+    log_likelihoods : numpy.ndarray
+        Maximised log-likelihood with the parameter fixed at each value.
+    mle : float
+        The maximum-likelihood estimate of the parameter.
+    max_log_likelihood : float
+        Log-likelihood at the maximum-likelihood fit.
+    threshold : float
+        Log-likelihood level at which the profile crosses the confidence limits,
+        ``max_log_likelihood - chi2_quantile / 2``.
+    level : float
+        Confidence level used for the threshold.
+    """
+
+    name: str
+    values: NDArray[np.float64]
+    log_likelihoods: NDArray[np.float64]
+    mle: float
+    max_log_likelihood: float
+    threshold: float
+    level: float
+
+
+class _Profiler(NamedTuple):
+    """Re-fit with one parameter fixed, plus the geometry of its search range."""
+
+    loglik: Callable[[float], float]
+    centre: float
+    floor: float
+    is_log: bool
+    target: float
+
+
+def _make_profiler(
+    result: FitResult,
+    data: AgeData,
+    name: str,
+    level: float,
+    fit_kwargs: dict[str, Any],
+) -> _Profiler:
+    """Build the fix-and-re-optimise function shared by the interval and the curve."""
+    if name not in result.model.names:
+        msg = f"Unknown parameter '{name}'"
+        raise ValueError(msg)
+    target = result.log_likelihood - 0.5 * float(scipy.stats.chi2.ppf(level, 1))
+    centre = result.params[name]
+    param = result.model.params[result.model.names.index(name)]
+    is_log = param.transform == "log"
+    floor = param.lower if is_log else 0.0  # minimum value of a log parameter
+    fixed_base = dict(result.constraints.fixed)
+    # Profiling frees ``name`` from its equality group; the rest stay tied.
+    equal = [
+        rest
+        for group in result.constraints.equal
+        if len(rest := [n for n in group if n != name]) >= _MIN_GROUP
+    ]
+
+    def loglik(value: float) -> float:
+        constraints = Constraints(fixed={**fixed_base, name: value}, equal=equal)
+        refit = fit(
+            data,
+            result.model,
+            constraints=constraints,
+            init=result,
+            compute_covariance=False,
+            **fit_kwargs,
+        )
+        return refit.log_likelihood
+
+    return _Profiler(loglik, centre, floor, is_log, target)
+
+
+def profile_likelihood_curve(
+    result: FitResult,
+    data: AgeData,
+    name: str,
+    *,
+    values: ArrayLike | None = None,
+    n_points: int = 21,
+    level: float = 0.95,
+    span: float = 4.0,
+    **fit_kwargs: Any,
+) -> ProfileCurve:
+    """Profile log-likelihood of one parameter over a grid of values.
+
+    Re-fits with ``name`` held fixed at each value, as
+    :func:`profile_likelihood_interval` does at each step of its search.
+
+    Parameters
+    ----------
+    result : FitResult
+        The maximum-likelihood fit.
+    data : AgeData
+        The data it was fitted to.
+    name : str
+        Parameter to profile (a name in ``result.model.names``).
+    values : array-like or None
+        Values to evaluate.
+        By default ``n_points`` values are spread over the search range of
+        :func:`profile_likelihood_interval`.
+    n_points : int
+        Number of default grid points.
+    level : float
+        Confidence level that sets ``ProfileCurve.threshold``.
+    span : float
+        Default grid range: for log-scale parameters the log of the value moves
+        by up to this much either side, otherwise the value moves by this much.
+    **fit_kwargs
+        Forwarded to :func:`fit`.
+
+    Returns
+    -------
+    ProfileCurve
+        Values (ascending) with their profile log-likelihoods.
+    """
+    prof = _make_profiler(result, data, name, level, fit_kwargs)
+    if values is None:
+        steps = np.linspace(-span, span, n_points)
+        grid = (
+            prof.floor + (prof.centre - prof.floor) * np.exp(steps)
+            if prof.is_log
+            else prof.centre + steps
+        )
+    else:
+        grid = np.asarray(values, dtype=np.float64)
+    grid = np.sort(grid[grid >= prof.floor] if prof.is_log else grid)
+    lls = np.array([prof.loglik(float(v)) for v in grid], dtype=np.float64)
+    return ProfileCurve(
+        name=name,
+        values=grid,
+        log_likelihoods=lls,
+        mle=prof.centre,
+        max_log_likelihood=result.log_likelihood,
+        threshold=prof.target,
+        level=level,
+    )
+
+
 def profile_likelihood_interval(
     result: FitResult,
     data: AgeData,
@@ -1318,33 +1488,11 @@ def profile_likelihood_interval(
         the rate family has a ``min_value``) or ``inf`` if not bracketed.
 
     """
-    if name not in result.model.names:
-        msg = f"Unknown parameter '{name}'"
-        raise ValueError(msg)
-    target = result.log_likelihood - 0.5 * float(scipy.stats.chi2.ppf(level, 1))
-    centre = result.params[name]
-    param = result.model.params[result.model.names.index(name)]
-    is_log = param.transform == "log"
-    floor = param.lower if is_log else 0.0  # minimum value of a log parameter
-    fixed_base = dict(result.constraints.fixed)
-    # Profiling frees ``name`` from its equality group; the rest stay tied.
-    equal = [
-        rest
-        for group in result.constraints.equal
-        if len(rest := [n for n in group if n != name]) >= _MIN_GROUP
-    ]
+    prof = _make_profiler(result, data, name, level, fit_kwargs)
+    centre, floor, is_log = prof.centre, prof.floor, prof.is_log
 
     def drop(value: float) -> float:
-        constraints = Constraints(fixed={**fixed_base, name: value}, equal=equal)
-        refit = fit(
-            data,
-            result.model,
-            constraints=constraints,
-            init=result,
-            compute_covariance=False,
-            **fit_kwargs,
-        )
-        return refit.log_likelihood - target
+        return prof.loglik(value) - prof.target
 
     def search(direction: int) -> float:
         steps = np.arange(1, 9) / 8.0 * span
@@ -1366,3 +1514,115 @@ def profile_likelihood_interval(
         return floor if direction < 0 else float("inf")
 
     return search(-1), search(+1)
+
+
+@dataclasses.dataclass(frozen=True)
+class LikelihoodSurface:
+    """Log-likelihood over a grid of two parameters, from :func:`likelihood_surface`.
+
+    Attributes
+    ----------
+    x_name, y_name : str
+        The two varied parameters.
+    x_values, y_values : numpy.ndarray
+        Grid values along each parameter.
+    log_likelihoods : numpy.ndarray
+        Log-likelihood, shape ``(len(y_values), len(x_values))``;
+        ``-inf`` where the rates are invalid.
+    x_mle, y_mle : float
+        Fitted values of the two parameters.
+    max_log_likelihood : float
+        Log-likelihood at the fit.
+    """
+
+    x_name: str
+    y_name: str
+    x_values: NDArray[np.float64]
+    y_values: NDArray[np.float64]
+    log_likelihoods: NDArray[np.float64]
+    x_mle: float
+    y_mle: float
+    max_log_likelihood: float
+
+
+def likelihood_surface(
+    result: FitResult,
+    data: AgeData,
+    x_name: str,
+    y_name: str,
+    *,
+    x_values: ArrayLike,
+    y_values: ArrayLike,
+    condition_on_survival: bool = True,
+    n_nodes: int = DEFAULT_NODES,
+) -> LikelihoodSurface:
+    """Log-likelihood over a grid of two parameters, the others held at the fit.
+
+    Nothing is re-optimised and constraints are ignored: the two parameters are
+    set directly, so this is a slice through the full likelihood.
+    Pass the same ``condition_on_survival`` and ``n_nodes`` as the fit,
+    otherwise the maximum of the surface is not ``result.log_likelihood``.
+    Use :func:`profile_likelihood_curve` to re-optimise the other parameters.
+
+    Parameters
+    ----------
+    result : FitResult
+        The maximum-likelihood fit supplying the other parameter values.
+    data : AgeData
+        The data it was fitted to.
+    x_name, y_name : str
+        Two distinct parameters (names in ``result.model.names``).
+    x_values, y_values : array-like
+        Grid values for each parameter.
+    condition_on_survival : bool
+        Passed to :func:`~bdpinf.inference.likelihood.log_likelihood_rates`.
+    n_nodes : int
+        Quadrature nodes, as in :func:`fit`.
+
+    Returns
+    -------
+    LikelihoodSurface
+        Grid of log-likelihoods, rows along ``y_values``.
+
+    Raises
+    ------
+    ValueError
+        If a name is unknown or the two names are equal.
+    """
+    names = list(result.model.names)
+    for n in (x_name, y_name):
+        if n not in names:
+            msg = f"Unknown parameter '{n}'"
+            raise ValueError(msg)
+    if x_name == y_name:
+        msg = "x_name and y_name must differ"
+        raise ValueError(msg)
+    xs = np.asarray(x_values, dtype=np.float64)
+    ys = np.asarray(y_values, dtype=np.float64)
+    base = np.array([result.params[n] for n in names], dtype=np.float64)
+    ix, iy = names.index(x_name), names.index(y_name)
+    grid = np.full((len(ys), len(xs)), -np.inf, dtype=np.float64)
+    for i, yv in enumerate(ys):
+        for j, xv in enumerate(xs):
+            point = base.copy()
+            point[ix], point[iy] = xv, yv
+            birth, death = result.model.rates(jnp.asarray(point))
+            grid[i, j] = float(
+                log_likelihood_rates(
+                    data,
+                    birth,
+                    death,
+                    condition_on_survival=condition_on_survival,
+                    n_nodes=n_nodes,
+                )
+            )
+    return LikelihoodSurface(
+        x_name=x_name,
+        y_name=y_name,
+        x_values=xs,
+        y_values=ys,
+        log_likelihoods=grid,
+        x_mle=result.params[x_name],
+        y_mle=result.params[y_name],
+        max_log_likelihood=result.log_likelihood,
+    )
