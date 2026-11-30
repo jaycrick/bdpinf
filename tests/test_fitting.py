@@ -18,7 +18,9 @@ from bdpinf.inference import (
     FitResult,
     fit,
     get_crude_parameter_estimates,
+    likelihood_surface,
     moment_initial_rates,
+    profile_likelihood_curve,
     profile_likelihood_interval,
 )
 from bdpinf.inference.likelihood import log_likelihood_rates
@@ -634,6 +636,71 @@ class TestUncertainty:
         wald_lo, wald_hi = result.confidence_intervals()["birth.v0"]  # pyright: ignore[reportOptionalSubscript]
         assert wald_lo / 1.5 < lo < wald_hi
         assert wald_lo < hi < wald_hi * 1.5
+
+    def test_profile_curve_matches_interval_and_peaks_at_mle(
+        self, constant_case: tuple[AgeData, BirthDeathModel, FitResult]
+    ) -> None:
+        data, _, result = constant_case
+        lo, hi = profile_likelihood_interval(result, data, "birth.v0")
+        mle = result.params["birth.v0"]
+        curve = profile_likelihood_curve(result, data, "birth.v0", values=[lo, mle, hi])
+        assert curve.log_likelihoods.shape == curve.values.shape == (3,)
+        assert curve.mle == mle
+        assert curve.log_likelihoods[1] == pytest.approx(
+            result.log_likelihood, abs=1e-6
+        )
+        assert curve.log_likelihoods.argmax() == 1
+        for end in (curve.log_likelihoods[0], curve.log_likelihoods[2]):
+            assert end == pytest.approx(curve.threshold, abs=1e-4)
+
+    def test_profile_curve_default_grid(
+        self, constant_case: tuple[AgeData, BirthDeathModel, FitResult]
+    ) -> None:
+        data, _, result = constant_case
+        curve = profile_likelihood_curve(result, data, "birth.v0", n_points=5)
+        assert len(curve.values) == 5
+        assert np.all(np.diff(curve.values) > 0)
+        assert np.all(curve.log_likelihoods <= result.log_likelihood + 1e-6)
+
+    def test_profile_curve_unknown_name(
+        self, constant_case: tuple[AgeData, BirthDeathModel, FitResult]
+    ) -> None:
+        data, _, result = constant_case
+        with pytest.raises(ValueError, match="Unknown parameter"):
+            profile_likelihood_curve(result, data, "nope")
+
+    def test_start_summaries_carry_params(
+        self, constant_case: tuple[AgeData, BirthDeathModel, FitResult]
+    ) -> None:
+        data, model, _ = constant_case
+        result = fit(data, model, n_starts=2)
+        assert len(result.starts) == 2
+        for start in result.starts:
+            assert set(start.params) == set(model.names)
+        best = max(result.starts, key=lambda s: s.log_likelihood)
+        for name, value in result.params.items():
+            assert best.params[name] == pytest.approx(value, rel=1e-6)
+
+    def test_likelihood_surface_peaks_at_fit(
+        self, constant_case: tuple[AgeData, BirthDeathModel, FitResult]
+    ) -> None:
+        data, _, result = constant_case
+        b, d = result.params["birth.v0"], result.params["death.v0"]
+        surface = likelihood_surface(
+            result,
+            data,
+            "birth.v0",
+            "death.v0",
+            x_values=[0.8 * b, b],
+            y_values=[d, 1.2 * d],
+        )
+        assert surface.log_likelihoods.shape == (2, 2)
+        assert surface.log_likelihoods[0, 1] == pytest.approx(result.log_likelihood)
+        assert surface.log_likelihoods.max() == surface.log_likelihoods[0, 1]
+        with pytest.raises(ValueError, match="differ"):
+            likelihood_surface(
+                result, data, "birth.v0", "birth.v0", x_values=[b], y_values=[b]
+            )
 
 
 class TestConstraints:

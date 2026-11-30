@@ -99,6 +99,11 @@ reference:
       - inference.fitting.fit
       - name: inference.fitting.FitResult
       - inference.fitting.profile_likelihood_interval
+      - inference.fitting.profile_likelihood_curve
+      - inference.fitting.ProfileCurve
+      - inference.fitting.likelihood_surface
+      - inference.fitting.LikelihoodSurface
+      - inference.fitting.StartSummary
       - inference.fitting.moment_initial_rates
       - inference.rate_models
       - inference.knots
@@ -135,6 +140,7 @@ reference:
       - visualization.bayesian_plots
       - visualization.splitting_plots
       - visualization.plotting
+      - visualization.likelihood_plots
       - visualization.age_fit_plot
       - visualization.age_density_plots
       - visualization.correlation_plots

@@ -42,6 +42,7 @@ from .figure_manifest import (
     prune_figures,
     record_figure,
 )
+from .likelihood_plots import likelihood_surface_chart, profile_likelihood_chart
 from .plotting import (
     convergence_chart,
     rate_ci_panel,
@@ -69,6 +70,7 @@ __all__ = [
     "current_source",
     "display_svg",
     "get_figure_dir",
+    "likelihood_surface_chart",
     "plot_conditioned_trajectories",
     "plot_creation_year_fit",
     "plot_empirical_population_mean",
@@ -79,6 +81,7 @@ __all__ = [
     "prior_posterior_rates_chart",
     "prior_rate_samples",
     "prior_rates_chart",
+    "profile_likelihood_chart",
     "prune_figures",
     "rate_ci_panel",
     "rate_frame",

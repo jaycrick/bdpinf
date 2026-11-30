@@ -5,8 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `inference`: `profile_likelihood_curve` returns the profile log-likelihood as a `ProfileCurve`, and `likelihood_surface` returns a two-parameter `LikelihoodSurface`; `StartSummary.params` records each start's natural-scale parameters.
+- `visualization`: `profile_likelihood_chart` and `likelihood_surface_chart` (new module `likelihood_plots`).
+
 ### Changed
 
+- `visualization`: `save_multi_epoch_convergence_figure` now plots fits that did not converge (subtitle "Not converged") instead of skipping them; it still skips an empty history.
 - `inference`: `FitMethod`, `FitResultMethod` and `KnotMethod` Literal types annotate `fit(method=...)`, `FitResult.method` and `KnotFitResult.method`.
 
 ## [0.9.1] - 2026-12-01
