@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `inference`: `profile_likelihood_curve` returns the profile log-likelihood as a `ProfileCurve`, and `likelihood_surface` returns a two-parameter `LikelihoodSurface`; `StartSummary.params` records each start's natural-scale parameters.
 - `visualization`: `profile_likelihood_chart` and `likelihood_surface_chart` (new module `likelihood_plots`).
+- `analysis`: `fit_subsets_bayesian` takes `verbose` (default 0) and forwards it to `joblib.Parallel`.
 
 ### Changed
 
