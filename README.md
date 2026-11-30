@@ -2,7 +2,8 @@
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/jaycrick/bdpinf/graph/badge.svg?token=5QNFKWSL7G)](https://codecov.io/gh/jaycrick/bdpinf)
+[![codecov](https://codecov.io/gh/jaycrick/bdpinf/graph/badge.svg)](https://codecov.io/gh/jaycrick/bdpinf)
+[![git3moji](https://img.shields.io/badge/git3moji-%E2%9A%A1%EF%B8%8F%F0%9F%90%9B%F0%9F%93%BA%F0%9F%91%AE%F0%9F%94%A4-fffad8.svg?style=flat-square)](https://robinpokorny.github.io/git3moji/)
 
 Inference, simulation, and visualisation for linear birth-death (branching)
 processes: MLE fitting (JAX, JIT-compiled) and Bayesian inference

@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-01
+
+### Changed
+
+- No code changes: README and citation metadata only.
+- The Codecov badge in `README.md` now points at this repository's own coverage; it used another repository's badge token.
+- `README.md` has a git3moji badge.
+- `CITATION.cff` now gives the current version; it still said 0.8.4.
+
 ## [0.9.0] - 2026-11-27
 
 ### Removed
