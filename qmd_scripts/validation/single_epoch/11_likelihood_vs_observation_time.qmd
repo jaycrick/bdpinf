@@ -1,0 +1,233 @@
+---
+title: "Single-Epoch Validation: Likelihood vs Observation Time"
+subtitle: "Profiles and Surfaces as the Process Runs Longer"
+author: "JC"
+date: last-modified
+---
+
+```{python}
+# | label: compile-time-start
+# | cache: false
+# | echo: false
+# | include: false
+import time
+
+__compile_start = time.perf_counter()
+```
+
+## Overview
+
+How does the likelihood change as the process has been running for longer?
+We simulate one constant-rate birth-death trajectory out to the largest observation time $T_{\max}$,
+conditioned on survival.
+The same realisation is then observed at several earlier times $T \le T_{\max}$:
+the survivors at $T$ are the individuals created by $T$ and not yet dead,
+with ages $T - \text{creation time}$.
+Every panel therefore comes from the same trajectory, observed for longer and longer.
+(Survival to $T_{\max}$ implies survival at every earlier $T$, so no observation is empty.)
+
+For each $T$ we fit the single-epoch model, profile the birth and death rates,
+and evaluate the log-likelihood surface over both rates.
+Profiles are shown as deviance, $2(\ell_{\max} - \ell)$, so that different $T$ are comparable.
+
+## Setup
+
+```{python}
+# ruff: noqa: E402
+import json
+import os
+from pathlib import Path
+
+import altair as alt
+import numpy as np
+import pandas as pd
+from IPython.display import display
+from itables import show as show_table
+
+from bdpinf import find_project_root
+from bdpinf.inference import (
+    AgeData,
+    BirthDeathModel,
+    fit,
+    likelihood_surface,
+    profile_likelihood_curve,
+    profile_likelihood_interval,
+)
+from bdpinf.simulation import simulate_birth_death
+from bdpinf.visualization import (
+    likelihood_surface_chart,
+    profile_likelihood_chart,
+    save_chart,
+)
+
+figures_dir = find_project_root() / "figures" / "validation" / "single_epoch"
+figures_dir.mkdir(parents=True, exist_ok=True)
+
+BIRTH, DEATH = 1.0, 0.6
+SEED = 2
+T_GRID = [2.0, 4.0, 8.0, 12.0]
+N_PROFILE = 15
+# Common profile grids (natural scale) so the panels share an x range
+PROFILE_GRIDS = {
+    "birth.v0": np.linspace(0.2, 2.0, N_PROFILE),
+    "death.v0": np.linspace(0.05, 2.0, N_PROFILE),
+}
+N_SURFACE = 25
+```
+
+## One trajectory, observed at increasing times
+
+```{python}
+process = simulate_birth_death(
+    BIRTH,
+    DEATH,
+    terminal_time=max(T_GRID),
+    random_seed=SEED,
+    ensure_non_extinct=True,
+)
+records = process.records
+creation = records["creation_time"].to_numpy(dtype=np.float64)
+death = records["death_time"].to_numpy(dtype=np.float64)
+
+
+def ages_at(t: float) -> np.ndarray:
+    """Ages at time ``t`` of the individuals alive then."""
+    alive = (creation <= t) & (np.isnan(death) | (death > t))
+    return t - creation[alive]
+
+
+datasets = {t: AgeData.from_groups([ages_at(t)], t) for t in T_GRID}
+assert np.allclose(np.sort(ages_at(max(T_GRID))), np.sort(np.asarray(process.ages)))
+{t: len(ages_at(t)) for t in T_GRID}
+```
+
+## Fits and profile intervals
+
+```{python}
+fits = {}
+curves = {}
+intervals = {}
+for t, data in datasets.items():
+    model = BirthDeathModel.piecewise_constant([t])
+    res = fit(data, model)
+    fits[t] = res
+    curves[t] = {
+        name: profile_likelihood_curve(res, data, name, values=PROFILE_GRIDS[name])
+        for name in ("birth.v0", "death.v0")
+    }
+    intervals[t] = {
+        name: profile_likelihood_interval(res, data, name)
+        for name in ("birth.v0", "death.v0")
+    }
+
+rows = []
+for t in T_GRID:
+    row = {
+        "T": t,
+        "n observed": len(ages_at(t)),
+        "birth MLE": fits[t].params["birth.v0"],
+        "death MLE": fits[t].params["death.v0"],
+    }
+    for label, name in (("birth", "birth.v0"), ("death", "death.v0")):
+        lo, hi = intervals[t][name]
+        row[f"{label} 95% lo"] = lo
+        row[f"{label} 95% hi"] = hi
+        row[f"{label} width"] = hi - lo
+    rows.append(row)
+summary = pd.DataFrame(rows)
+show_table(summary.round(3))
+```
+
+## Profile likelihoods
+
+```{python}
+profile_charts = []
+for t in T_GRID:
+    for label, name in (("birth", "birth.v0"), ("death", "death.v0")):
+        profile_charts.append(
+            profile_likelihood_chart(
+                curves[t][name], title=f"{label}, T = {t:g}", deviance=True
+            ).properties(width=220, height=170)
+        )
+profile_fig = alt.vconcat(
+    *[alt.hconcat(*profile_charts[i : i + 2]) for i in range(0, len(profile_charts), 2)]
+)
+display(profile_fig)
+save_chart(profile_fig, "vse11_profiles", output_dir=figures_dir)
+```
+
+## Likelihood surfaces
+
+```{python}
+birth_grid = np.linspace(0.4, 2.0, N_SURFACE)
+death_grid = np.linspace(0.05, 1.6, N_SURFACE)
+surface_charts = []
+for t in T_GRID:
+    surf = likelihood_surface(
+        fits[t],
+        datasets[t],
+        "birth.v0",
+        "death.v0",
+        x_values=birth_grid,
+        y_values=death_grid,
+    )
+    surface_charts.append(
+        likelihood_surface_chart(surf, title=f"T = {t:g}", width=250, height=210)
+    )
+surface_fig = alt.vconcat(
+    alt.hconcat(*surface_charts[:2]), alt.hconcat(*surface_charts[2:])
+)
+display(surface_fig)
+save_chart(surface_fig, "vse11_surfaces", output_dir=figures_dir)
+```
+
+## Observations
+
+These observations describe the single realisation above (true $\lambda = 1.0$, $\mu = 0.6$, seed 2);
+they are one trajectory, not a replicated study.
+
+- **Data grow with $T$.**
+  The trajectory has 3, 4, 13 and 48 survivors at $T = 2, 4, 8, 12$,
+  so most of the information arrives late.
+- **Intervals shrink.**
+  The 95% profile interval for the birth rate narrows from width 2.08 ($T = 2$) to 1.62, 0.94 and 0.43 ($T = 12$).
+  The death-rate interval narrows from unbounded ($T = 2$, where the MLE sits on the boundary $\mu = 0$) to 2.16, 1.22 and 0.66.
+  The death rate stays the less well-determined parameter at every $T$.
+- **Profiles sharpen.**
+  On the common grid the deviance at the grid ends is a few units at $T = 2$ and 4,
+  and tens at $T = 12$ (about 57 at $\lambda = 0.2$ and 65 at $\lambda = 2.0$),
+  so the curvature around the optimum grows with $T$.
+  At $T = 12$ the true values 1.0 and 0.6 are both inside the interval for $\mu$ (0.15 to 0.82),
+  but $\lambda = 1.0$ lies just outside the upper limit of the birth interval (0.56 to 0.99), within sampling noise for one run.
+- **The ridge narrows.**
+  The region within 2 log-likelihood units of the maximum covers all 625 grid cells at $T = 2$,
+  409 at $T = 4$, 161 at $T = 8$ and 43 at $T = 12$.
+  The surfaces remain elongated along a positive birth-death diagonal,
+  so the two rates are still correlated at $T = 12$, though the ridge is much thinner.
+- **Caveat.**
+  The grid is coarse (25 by 25 over a fixed box), so the cell counts are only a rough measure of area.
+  The MLEs wander between $T$ (for example $\hat\mu$ is 0, 0.84, 0.71, 0.50) because early observations carry little information.
+
+```{python}
+# | label: compile-time-report
+# | cache: false
+# | echo: false
+
+doc_name = "11_likelihood_vs_observation_time.qmd"
+project_dir = Path(os.environ.get("QUARTO_PROJECT_DIR", Path.cwd()))
+compile_log = project_dir / "_output" / "compile_times.json"
+compile_log.parent.mkdir(parents=True, exist_ok=True)
+
+duration_seconds = time.perf_counter() - __compile_start
+timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
+try:
+    data = json.loads(compile_log.read_text()) if compile_log.exists() else {}
+except Exception:
+    data = {}
+
+data[doc_name] = {"duration_seconds": duration_seconds, "timestamp": timestamp}
+compile_log.write_text(json.dumps(data, indent=2, sort_keys=True))
+
+print(f"Render duration (non-cached): {duration_seconds:.2f}s")
+```
