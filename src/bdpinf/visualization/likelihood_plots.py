@@ -57,18 +57,18 @@ def profile_likelihood_chart(
         )
         .encode(
             x=alt.X("value:Q", title=curve.name, scale=alt.Scale(zero=False)),
-            y=alt.Y(f"{y_title}:Q", scale=alt.Scale(zero=False)),
+            y=alt.Y(f"{y_title}:Q", title=y_title, scale=alt.Scale(zero=False)),
         )
     )
     threshold = (
         alt.Chart(pd.DataFrame({"y": [level]}))
         .mark_rule(color=PTOLQUAL[1], strokeDash=[4, 4])
-        .encode(y="y:Q")
+        .encode(y=alt.Y("y:Q", title=y_title))
     )
     mle = (
         alt.Chart(pd.DataFrame({"x": [curve.mle]}))
         .mark_rule(color="black", strokeDash=[2, 2])
-        .encode(x="x:Q")
+        .encode(x=alt.X("x:Q", title=curve.name))
     )
     return alt.layer(line, threshold, mle).properties(
         title=title or f"Profile likelihood: {curve.name}"
