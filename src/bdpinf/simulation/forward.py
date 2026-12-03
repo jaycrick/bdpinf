@@ -34,6 +34,7 @@ from bdsurv import simulate_birth_death as _simulate_birth_death
 from bdsurv import simulate_birth_death_lifespans as _lifespans
 from numpy.typing import NDArray
 
+from bdpinf.models.disasters import DeathWithDisasters, Disasters
 from bdpinf.models.rate_functions import (
     LogisticRate,
     PiecewiseCubicRate,
@@ -61,7 +62,19 @@ def to_bdsurv_rate(rate: object) -> RateInput:
     (needs ``bdsurv`` 0.9 or later; ``k`` must be non-zero and the parameters
     concrete).
     A hazard has no end time, so pass ``terminal_time`` to the simulators.
+
+    Raises
+    ------
+    TypeError
+        For a :class:`~bdpinf.models.disasters.DeathWithDisasters`: pass the
+        base rate and the simulators' ``disasters`` argument instead.
     """
+    if isinstance(rate, DeathWithDisasters):
+        msg = (
+            "pass the base death rate and disasters=... to the simulator, "
+            "not a DeathWithDisasters"
+        )
+        raise TypeError(msg)
     if isinstance(rate, LogisticRate):
         hazard = LogisticHazard(float(rate.L), float(rate.k), float(rate.c))  # pyright: ignore[reportArgumentType]
         return cast("RateInput", SumHazard.with_floor(float(rate.floor), hazard))  # pyright: ignore[reportArgumentType]
@@ -83,7 +96,9 @@ def _epoch_ends(
     return np.atleast_1d(np.asarray(ends, dtype=np.float64))
 
 
-def tree_to_birth_death_process(tree: SimulatedTree) -> BirthDeathProcess:
+def tree_to_birth_death_process(
+    tree: SimulatedTree, disasters: Disasters | None = None
+) -> BirthDeathProcess:
     """Convert a ``bdsurv.SimulatedTree`` into a ``BirthDeathProcess``.
 
     When both rates are piecewise constant on the same epochs, the process
@@ -93,6 +108,7 @@ def tree_to_birth_death_process(tree: SimulatedTree) -> BirthDeathProcess:
     epoch end times.
     The process starts at time 0 from one individual, as `bdsurv` always
     simulates.
+    ``disasters`` (those the tree was simulated with) are stored on the process.
     """
     birth, death = tree.birth_rate, tree.death_rate
     birth_ends = _epoch_ends(birth, tree.terminal_time)
@@ -113,12 +129,14 @@ def tree_to_birth_death_process(tree: SimulatedTree) -> BirthDeathProcess:
             death_rates=np.asarray(
                 cast("ConstantRateLike", death).values, dtype=np.float64
             ),
+            disasters=disasters,
         )
     return BirthDeathProcess.from_records(
         tree.records,
         epoch_end_times=np.union1d(birth_ends, death_ends),
         start_time=0.0,
         initial_population=1,
+        disasters=disasters,
     )
 
 
@@ -130,6 +148,7 @@ def simulate_birth_death(
     *,
     ensure_non_extinct: bool = False,
     max_retries: int = 100,
+    disasters: Disasters | None = None,
 ) -> BirthDeathProcess:
     """Simulate a birth-death process by exact event simulation.
 
@@ -138,6 +157,9 @@ def simulate_birth_death(
     Rates are floats or rate objects (``bdsurv.PiecewiseConstant``,
     ``bdsurv.PiecewiseLinear``, or ``bdpinf``'s ``PiecewiseConstantRate`` and
     ``PiecewiseLinearRate``).
+    With ``disasters`` (:mod:`bdpinf.models.disasters`) the run stops at each
+    disaster time and every individual alive dies there independently with
+    its probability; the process stores the disasters.
 
     Returns
     -------
@@ -157,7 +179,9 @@ def simulate_birth_death(
             random_seed,
             ensure_non_extinct=ensure_non_extinct,
             max_retries=max_retries,
-        )
+            disasters=disasters,
+        ),
+        disasters,
     )
 
 
@@ -170,12 +194,15 @@ def simulate_birth_death_lifespans(
     ensure_non_extinct: bool = False,
     max_retries: int = 100,
     max_population: int = 200_000,
+    disasters: Disasters | None = None,
 ) -> BirthDeathProcess:
     """Simulate a birth-death process with the lifespan-at-birth algorithm.
 
     Wraps ``bdsurv.simulate_birth_death_lifespans``;
     see its docstring for the algorithm and the parameters.
     Rates are constant per epoch, given as scalars or arrays.
+    ``disasters`` add an atom to each lifespan at each disaster time
+    (:mod:`bdpinf.models.disasters`); the process stores them.
 
     Returns
     -------
@@ -193,5 +220,7 @@ def simulate_birth_death_lifespans(
             ensure_non_extinct=ensure_non_extinct,
             max_retries=max_retries,
             max_population=max_population,
-        )
+            disasters=disasters,
+        ),
+        disasters,
     )

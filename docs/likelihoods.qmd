@@ -229,6 +229,67 @@ The quadrature is spectrally accurate while $\Gamma$ varies by at most a few ten
 For extreme rates (a rate times its segment length in the hundreds or more) one panel cannot resolve the integrand,
 which is one reason piecewise-constant rates keep the exact path.
 
+## Disasters
+
+A disaster at time $t_d$ with probability $p_d$ kills each individual alive at $t_d$ independently with probability $p_d$:
+a binomial catastrophe\ [@brockwell_birth_1982],
+or the mass extinction event of\ [@stadler_simulating_2011].
+Disasters are known inputs, a `Disasters(times, probabilities)` object (the type of `bdsurv`),
+with times strictly inside $(0, T)$ and probabilities in $[0, 1)$.
+They are passed as `disasters=` to `terms_for`, `nested_terms`, `log_likelihood_rates` and the density and population functions,
+and to a model by `BirthDeathModel.with_disasters`, which every fitter and the Bayesian model then pass on.
+Their probabilities are not fitted.
+
+Write $\theta_d = 1 - p_d$ and $m_d = -\ln\theta_d$.
+For one lineage a disaster is an atom of mass $m_d$ in the cumulative death hazard,
+so $M(s, e]$ gains $m_d$ and $\Gamma(s, e]$ gains $\ln\theta_d$ for every $s < t_d \le e$.
+Binomial thinning maps a linear-fractional generating function to another,
+so the process stays in Kendall's class:
+$Z_T \mid Z_T \ge 1$ is still geometric with parameter $1/\mathcal W(T)$, and $P_0 = I/(1+I)$.
+Writing the ODE as $\mathcal W' = \lambda\mathcal W - \mu(\mathcal W - 1)$,
+the atom multiplies $\mathcal W - 1$ by $\theta_d$:
+
+$$
+  \mathcal W(t_d^+) = \theta_d\,\mathcal W(t_d^-) + p_d .
+$$
+
+Where $\mu$ is an integrand weight the atom contributes the exact Stieltjes integral, not $m_d$ times the integrand
+(which is right only to first order in $p_d$):
+
+$$
+  I \mathrel{+}= \frac{p_d}{\theta_d}\,e^{-\Gamma(0, t_d^-]},
+  \qquad
+  L_\mu(s, T) \mathrel{+}= p_d\,e^{\Gamma(t_d^+, T]} \quad (s < t_d).
+$$
+
+$L(b) = \int_0^b \lambda e^{-\Gamma(0,t]}$ has no atom, and $\mathcal W - 1 = e^\Gamma L$ still holds.
+The density formulas above are unchanged once $\Gamma$, $M$, $I$ and $L_\mu$ include the atoms.
+The non-spine density jumps at the age $T - t_d$, from $\lambda\mathcal W(t_d^+)e^{-M(t_d,T]}$ on the young side
+to $\lambda\,\theta_d\mathcal W(t_d^-)e^{-M(t_d,T]}$ on the old side;
+the spine birth-time CDF $H$ stays continuous, as it must,
+because $L_\mu(t_d^-) + e^{\Gamma(t_d^-, T]} = L_\mu(t_d^+) + e^{\Gamma(t_d^+, T]}$.
+
+In the exact backend (`nested_terms`) the epoch containing $t_d$ is split there,
+and a zero-length epoch follows with $\Gamma$-increment $\ln\theta_d$, $M$-increment $m_d$, the $I$-term above and a zero $L$-term.
+The epochs are sorted rather than inserted at fixed positions, so free knots (traced epoch ends) still work.
+No age is ever looked up in a zero-length epoch.
+In the quadrature backend the death rate is wrapped in `DeathWithDisasters`, whose integral is $M$ with the atoms,
+and each disaster gets a zero-length segment holding its $I$-term.
+Both backends agree, and both converge to a death-rate pulse $m_d/\varepsilon$ on a width $\varepsilon \to 0$
+(`tests/test_disasters.py`).
+
+Simulation (in `bdsurv`, see its `docs/disasters.md`):
+the exact event simulator stops at each $t_d$ and kills each individual alive with probability $p_d$;
+treating the disaster as an atom of the *total* hazard $n\mu$ would kill at most one individual, which is wrong.
+The lifespan-at-birth simulator and the survival-conditioned contour draw each lifespan as before
+and stop it at the first disaster it passes whose Bernoulli($p_d$) draw kills it.
+The splitting and era-conditioned samplers do not take disasters.
+
+If the probabilities were fitted, they would trade off against rate shifts near $t_d$:
+time-varying birth-death models are hard to identify from present-day data
+(shown for reconstructed trees by\ [@louca_extant_2020]).
+That is why they are fixed inputs here.
+
 ## More than one initial individual
 
 The process starts from `initial_population` individuals at time 0 (default 1).

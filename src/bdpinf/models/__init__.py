@@ -4,6 +4,7 @@ This package contains the core model definitions and mathematical functions
 for birth-death process modeling of individual data.
 """
 
+from .disasters import Disasters
 from .math_age_densities import (
     log_nested_w_general,
     non_spine_age_cdf,
@@ -33,6 +34,7 @@ from .rate_functions import (
 )
 
 __all__ = [
+    "Disasters",
     "LogLogisticRate",
     "LogisticRate",
     "LomaxRate",

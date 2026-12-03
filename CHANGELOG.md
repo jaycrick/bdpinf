@@ -5,14 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
 ### Added
 
+- `models.disasters`: known disasters (`Disasters(times, probabilities)`, the `bdsurv` type), at which each individual alive dies independently with the given probability.
+  `nested_terms`, `terms_for`, the age-density, CDF, extinction and population functions and `log_likelihood_rates` take `disasters=`; both backends add the exact atom terms (a zero-length epoch per disaster, or `DeathWithDisasters` plus an atom segment in the quadrature backend).
+- `inference`: `BirthDeathModel.with_disasters` (a `disasters` field) passes known disasters to `fit`, `fit_knots`, `profile_likelihood_interval`, `likelihood_surface` and the Bayesian model; their probabilities are not fitted.
+- `simulation`: `simulate_birth_death`, `simulate_birth_death_lifespans`, `simulate_contour_given_survival` and `simulate_ages_from_rates` (and the range samplers) take `disasters=`; `BirthDeathProcess` stores them and uses them in `log_likelihood`.
 - `inference`: `profile_likelihood_curve` returns the profile log-likelihood as a `ProfileCurve`, and `likelihood_surface` returns a two-parameter `LikelihoodSurface`; `StartSummary.params` records each start's natural-scale parameters.
 - `visualization`: `profile_likelihood_chart` and `likelihood_surface_chart` (new module `likelihood_plots`).
 - `analysis`: `fit_subsets_bayesian` takes `verbose` (default 0) and forwards it to `joblib.Parallel`.
 
 ### Changed
 
+- Requires `bdsurv` 0.10.0 (disasters in its simulators).
 - `visualization`: `save_multi_epoch_convergence_figure` now plots fits that did not converge (subtitle "Not converged") instead of skipping them; it still skips an empty history.
 - `inference`: `FitMethod`, `FitResultMethod` and `KnotMethod` Literal types annotate `fit(method=...)`, `FitResult.method` and `KnotFitResult.method`.
 

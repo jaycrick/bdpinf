@@ -1,0 +1,470 @@
+---
+title: "Disasters with Constant Rates"
+subtitle: "Simulation against theory for birth-death processes with one or two binomial disasters"
+author: "JC"
+date: last-modified
+---
+
+```{python}
+# ruff: noqa: E402
+# | label: compile-time-start
+# | cache: false
+# | echo: false
+# | include: false
+
+import time
+
+__compile_start = time.perf_counter()
+```
+
+## Overview
+
+A disaster at time $t_d$ with probability $p_d$ kills each individual alive at $t_d$ independently with probability $p_d$
+(see the section "Disasters" of `docs/likelihoods.qmd` and `bdsurv`'s `docs/disasters.md`).
+This notebook checks the exact theory against three simulators in three constant-rate scenarios:
+
+| Scenario      | $\lambda$ | $\mu$ | $T$ | Disasters $(t_d, p_d)$ |
+| ------------- | --------- | ----- | --- | ---------------------- |
+| one disaster  | 1.0       | 0.5   | 8   | (4, 0.5)               |
+| two disasters | 1.0       | 0.5   | 8   | (3, 0.3), (6, 0.6)     |
+| subcritical   | 0.8       | 1.0   | 8   | (4, 0.5)               |
+
+The simulators are the exact event simulator (stopped at each $t_d$ for a binomial kill),
+the lifespan-at-birth simulator (an atom in each lifespan),
+and the survival-conditioned contour (an upward jump stops at $t_d$ with probability $p_d$).
+The theory is `bdpinf`'s exact epoch-wise likelihood with the disasters as zero-length epochs.
+
+## Setup
+
+```{python}
+import math
+
+import altair as alt
+import jax.numpy as jnp
+import numpy as np
+import pandas as pd
+from bdsurv import (
+    Disasters,
+    simulate_birth_death,
+    simulate_birth_death_lifespans_arrays,
+    simulate_contour_given_survival,
+)
+from IPython.display import display
+from scipy.stats import kstest
+
+from bdpinf import find_project_root
+from bdpinf.analysis import density_histogram, proportion_not_at_upper
+from bdpinf.models.math_extinction import calculate_extinction_pr
+from bdpinf.models.math_nested import (
+    log_nested_w_total,
+    nested_terms,
+    non_spine_log_density,
+    spine_log_atom,
+    spine_log_density,
+)
+from bdpinf.visualization import save_chart
+from bdpinf.visualization.altair_theme import PTOLQUAL
+
+figures_dir = find_project_root() / "figures" / "validation" / "disasters"
+figures_dir.mkdir(parents=True, exist_ok=True)
+
+T = 8.0
+SCENARIOS = {
+    "one disaster": (1.0, 0.5, Disasters.at(4.0, 0.5)),
+    "two disasters": (1.0, 0.5, Disasters.at([3.0, 6.0], [0.3, 0.6])),
+    "subcritical": (0.8, 1.0, Disasters.at(4.0, 0.5)),
+}
+N_FORWARD = 4000
+N_CONTOUR = 3000
+```
+
+## Helper functions
+
+```{python}
+def terms_for(lam: float, mu: float, disasters: Disasters | None):
+    """Exact terms for constant rates on [0, T] with the disasters."""
+    return nested_terms(jnp.array([lam]), jnp.array([mu]), jnp.array([T]), disasters)
+
+
+def alive_ages(records: pd.DataFrame) -> tuple[float | None, np.ndarray]:
+    """Return (spine age or None, non-spine ages) of the individuals alive at T."""
+    alive = records[records["survived"]]
+    spine = alive[alive["is_spine"]]
+    spine_age = float(T - spine["creation_time"].iloc[0]) if len(spine) else None
+    rest = T - alive.loc[~alive["is_spine"], "creation_time"].to_numpy(np.float64)
+    return spine_age, rest
+
+
+def population_path(records: pd.DataFrame, grid: np.ndarray) -> np.ndarray:
+    """Return the number alive at each time of ``grid``."""
+    born = records["creation_time"].to_numpy(np.float64)
+    died = records["death_time"].fillna(np.inf).to_numpy(np.float64)
+    return ((born[None, :] <= grid[:, None]) & (died[None, :] > grid[:, None])).sum(
+        axis=1
+    )
+
+
+def age_grid(disasters: Disasters) -> np.ndarray:
+    """Age grid with both sides of each jump of the non-spine density."""
+    jumps = T - np.asarray(disasters.times)
+    grid = np.linspace(1e-6, T - 1e-6, 600)
+    return np.unique(np.concatenate([grid, jumps, jumps - 1e-9]))
+```
+
+## Sample trajectories
+
+Twenty runs of the two-disaster scenario, conditioned on survival to $T$.
+The population falls at each disaster time (dashed) by a binomial number.
+
+```{python}
+lam, mu, disasters = SCENARIOS["two disasters"]
+grid = np.linspace(0.0, T, 801)
+paths = []
+for seed in range(20):
+    tree = simulate_birth_death(
+        lam, mu, T, random_seed=seed, ensure_non_extinct=True, disasters=disasters
+    )
+    paths.append(
+        pd.DataFrame(
+            {"time": grid, "alive": population_path(tree.records, grid), "run": seed}
+        )
+    )
+paths_df = pd.concat(paths)
+lines = (
+    alt.Chart(paths_df)
+    .mark_line(interpolate="step-after", opacity=0.6, color=PTOLQUAL[0])
+    .encode(
+        x=alt.X("time:Q", title="time t"),
+        y=alt.Y("alive:Q", title="number alive", scale=alt.Scale(type="symlog")),
+        detail="run:N",
+    )
+)
+rules = (
+    alt.Chart(pd.DataFrame({"time": list(disasters.times)}))
+    .mark_rule(strokeDash=[4, 3], color=PTOLQUAL[1])
+    .encode(x="time:Q")
+)
+fig_paths = (lines + rules).properties(
+    title="Population paths with disasters at t = 3 (p = 0.3) and t = 6 (p = 0.6)",
+    width=520,
+    height=260,
+)
+display(fig_paths)
+save_chart(fig_paths, "vds01_population_paths", output_dir=figures_dir)
+```
+
+## Survival and mean population size
+
+Theory: $\Pr(Z_T > 0) = 1/(1 + I(T))$ and $\mathbb E[Z_T] = e^{\Gamma(0,T]}$,
+with $\Gamma$ lowered by $\ln(1 - p_d)$ at each disaster.
+The table also shows the same rates without the disasters.
+Each simulator column is from `N_FORWARD` unconditioned runs (standard errors in brackets).
+
+```{python}
+rows = []
+forward_sizes: dict[str, np.ndarray] = {}
+for name, (lam, mu, disasters) in SCENARIOS.items():
+    terms = terms_for(lam, mu, disasters)
+    p_survive = 1.0 - float(calculate_extinction_pr(lam, mu, T, disasters=disasters))
+    mean = math.exp(float(terms.gamma_total))
+    plain = 1.0 - float(calculate_extinction_pr(lam, mu, T))
+    gill = np.array([
+        int(
+            simulate_birth_death(lam, mu, T, random_seed=s, disasters=disasters)
+            .records["survived"]
+            .sum()
+        )
+        for s in range(N_FORWARD)
+    ])
+    life = np.array([
+        int(
+            simulate_birth_death_lifespans_arrays(
+                lam, mu, T, random_seed=s, disasters=disasters
+            ).survived.sum()
+        )
+        for s in range(N_FORWARD)
+    ])
+    forward_sizes[name] = gill
+    se_p = math.sqrt(p_survive * (1 - p_survive) / N_FORWARD)
+    rows.append(
+        {
+            "scenario": name,
+            "P(survive) theory": f"{p_survive:.4f}",
+            "no disasters": f"{plain:.4f}",
+            "Gillespie": f"{np.mean(gill > 0):.4f} ({se_p:.4f})",
+            "lifespans": f"{np.mean(life > 0):.4f} ({se_p:.4f})",
+            "E[Z_T] theory": f"{mean:.3f}",
+            "E[Z_T] Gillespie": f"{gill.mean():.3f} ({gill.std() / math.sqrt(N_FORWARD):.3f})",
+            "E[Z_T] lifespans": f"{life.mean():.3f} ({life.std() / math.sqrt(N_FORWARD):.3f})",
+        }
+    )
+survival_table = pd.DataFrame(rows)
+display(survival_table)
+```
+
+## Population size given survival
+
+Given survival, $Z_T$ is geometric on $\{1, 2, \dots\}$ with parameter $\pi(T) = 1/\mathcal W(T)$;
+the disasters keep the generating function linear-fractional, so this still holds.
+
+```{python}
+pmf_frames = []
+for name, (lam, mu, disasters) in SCENARIOS.items():
+    pi = math.exp(-float(log_nested_w_total(terms_for(lam, mu, disasters))))
+    sizes = forward_sizes[name]
+    sizes = sizes[sizes > 0]
+    z = np.arange(1, 31)
+    pmf_frames.append(
+        pd.DataFrame(
+            {
+                "z": np.concatenate([z, z]),
+                "probability": np.concatenate([
+                    pi * (1 - pi) ** (z - 1),
+                    np.array([np.mean(sizes == k) for k in z]),
+                ]),
+                "source": ["theory"] * len(z) + ["Gillespie"] * len(z),
+                "scenario": name,
+            }
+        )
+    )
+pmf_df = pd.concat(pmf_frames)
+bars = (
+    alt.Chart()
+    .transform_filter(alt.datum.source == "Gillespie")
+    .mark_bar(opacity=0.5, color=PTOLQUAL[0])
+    .encode(x=alt.X("z:Q", title="Z_T"), y=alt.Y("probability:Q"))
+)
+points = (
+    alt.Chart()
+    .transform_filter(alt.datum.source == "theory")
+    .mark_point(color=PTOLQUAL[1], filled=True)
+    .encode(x="z:Q", y="probability:Q")
+)
+fig_pmf = (
+    alt.layer(bars, points, data=pmf_df)
+    .properties(width=220, height=160)
+    .facet(column=alt.Column("scenario:N", title=None))
+    .resolve_scale(y="independent")
+    .properties(title="Z_T given survival: Gillespie (bars) and geometric theory (points)")
+)
+display(fig_pmf)
+save_chart(fig_pmf, "vds01_population_pmf", output_dir=figures_dir)
+```
+
+## Age densities
+
+Ages of the individuals alive at $T$, conditioned on survival:
+non-spine ages from the contour and from the Gillespie runs that survived,
+spine ages from the contour (the two simulators label the spine differently).
+At each age $T - t_d$ the non-spine density jumps down
+by the factor $\theta_d\mathcal W(t_d^-)/(\theta_d\mathcal W(t_d^-) + p_d)$,
+which is close to 1 once $\mathcal W$ is large, so the step is small here;
+the spine density jumps up: for a spine born before $t_d$ the tail $L_\mu(s, T)$ gains the atom $p_d\,e^{\Gamma(t_d^+, T]}$.
+The density axis is logarithmic so that the non-spine jump, deep in the tail, is visible.
+
+```{python}
+age_frames, theory_frames, ks_rows = [], [], []
+for name, (lam, mu, disasters) in SCENARIOS.items():
+    terms = terms_for(lam, mu, disasters)
+    contour_spine, contour_ns, gill_ns = [], [], []
+    for s in range(N_CONTOUR):
+        tree = simulate_contour_given_survival(
+            lam, mu, T, random_seed=s, disasters=disasters
+        )
+        spine_age, rest = alive_ages(tree.records)
+        if spine_age is not None:
+            contour_spine.append(spine_age)
+        contour_ns.extend(rest.tolist())
+    for s in range(N_CONTOUR):
+        tree = simulate_birth_death(
+            lam, mu, T, random_seed=10_000 + s, disasters=disasters,
+            ensure_non_extinct=True,
+            max_retries=10_000,
+        )
+        _, rest = alive_ages(tree.records)
+        gill_ns.extend(rest.tolist())
+    samples = {
+        ("non-spine", "contour"): np.asarray(contour_ns),
+        ("non-spine", "Gillespie"): np.asarray(gill_ns),
+        ("spine", "contour"): np.asarray(contour_spine),
+    }
+    ages = age_grid(disasters)
+    ns_theory = np.exp(np.asarray(non_spine_log_density(terms, jnp.asarray(ages))))
+    sp_theory = np.exp(
+        np.asarray(spine_log_density(terms, jnp.asarray(ages), atom_at_boundary=False))
+    )
+    atom = math.exp(float(spine_log_atom(terms)))
+    for kind, density in (("non-spine", ns_theory), ("spine", sp_theory)):
+        theory_frames.append(
+            pd.DataFrame(
+                {"age": ages, "density": density, "kind": kind, "scenario": name}
+            )
+        )
+    for (kind, method), values in samples.items():
+        centres, heights = density_histogram(values, support_upper=T, n_bins=40)
+        if centres is None or heights is None:
+            continue
+        half = 0.5 * float(centres[1] - centres[0])
+        age_frames.append(
+            pd.DataFrame(
+                {
+                    "age": centres - half,
+                    "age_end": centres + half,
+                    "density": heights,
+                    "kind": kind,
+                    "method": method,
+                    "scenario": name,
+                }
+            )
+        )
+    # KS tests of the non-spine ages against the theoretical CDF.
+    cdf = np.concatenate([[0.0], np.cumsum(0.5 * (ns_theory[1:] + ns_theory[:-1]) * np.diff(ages))])
+    cdf = cdf / cdf[-1]
+    for method in ("contour", "Gillespie"):
+        values = samples[("non-spine", method)]
+        result = kstest(values, lambda a, x=ages, f=cdf: np.interp(a, x, f))
+        ks_rows.append(
+            {
+                "scenario": name,
+                "sample": f"non-spine, {method}",
+                "n": values.size,
+                "KS statistic": result.statistic,
+                "p-value": result.pvalue,
+            }
+        )
+    spine_vals = samples[("spine", "contour")]
+    ks_rows.append(
+        {
+            "scenario": name,
+            "sample": "spine atom at T",
+            "n": spine_vals.size,
+            "KS statistic": float("nan"),
+            "p-value": float("nan"),
+            "theory": atom,
+            "simulated": 1.0 - proportion_not_at_upper(spine_vals, T),
+        }
+    )
+
+hist_df = pd.concat(age_frames)
+hist_df = hist_df[hist_df["density"] > 0].assign(
+    age=lambda d: 0.5 * (d["age"] + d["age_end"])
+)
+theory_df = pd.concat(theory_frames).assign(method="theory")
+theory_df = theory_df[theory_df["density"] > 1e-6]
+ages_df = pd.concat([hist_df, theory_df], ignore_index=True)
+method_scale = alt.Scale(domain=["contour", "Gillespie"], range=[PTOLQUAL[0], PTOLQUAL[2]])
+hist = (
+    alt.Chart()
+    .transform_filter(alt.datum.method != "theory")
+    .mark_point(opacity=0.7, filled=True, size=18)
+    .encode(
+        x=alt.X("age:Q", title="age a"),
+        y=alt.Y("density:Q", title="density", scale=alt.Scale(type="log")),
+        color=alt.Color("method:N", scale=method_scale),
+    )
+)
+curve = (
+    alt.Chart()
+    .transform_filter(alt.datum.method == "theory")
+    .mark_line(color=PTOLQUAL[1], strokeWidth=2)
+    .encode(x="age:Q", y="density:Q")
+)
+fig_ages = (
+    alt.layer(hist, curve, data=ages_df)
+    .properties(width=220, height=150)
+    .facet(
+        row=alt.Row("kind:N", title=None),
+        column=alt.Column("scenario:N", title=None),
+    )
+    .resolve_scale(y="independent")
+    .properties(
+        title="Ages at T given survival: simulation (points) and theory (line), log scale"
+    )
+)
+display(fig_ages)
+save_chart(fig_ages, "vds01_age_densities", output_dir=figures_dir)
+display(pd.DataFrame(ks_rows))
+```
+
+Non-spine ages within one population are not independent draws from the pooled law,
+so the KS p-values are a rough guide rather than an exact test;
+a systematic error in the jump would show as a large statistic in every scenario.
+
+## A disaster is the limit of a death-rate pulse
+
+Replacing each disaster by a death-rate pulse $m_d/\varepsilon$ on $(t_d, t_d + \varepsilon]$,
+with $m_d = -\ln(1 - p_d)$, gives the disaster in the limit $\varepsilon \to 0$.
+The error in $\ln\mathcal W(T)$ and in the non-spine log density should fall linearly in $\varepsilon$,
+down to the rounding floor.
+
+```{python}
+lam, mu, disasters = SCENARIOS["two disasters"]
+exact = terms_for(lam, mu, disasters)
+check_ages = jnp.array([0.5, 1.5, 2.5, 4.0, 5.5, 7.5])
+pulse_rows = []
+for eps in np.logspace(-6, -1, 11):
+    times, births, deaths = [], [], []
+    for t_d, p_d in disasters:
+        times += [t_d, t_d + eps]
+        births += [lam, lam]
+        deaths += [mu, mu - math.log1p(-p_d) / eps]
+    times.append(T)
+    births.append(lam)
+    deaths.append(mu)
+    pulse = nested_terms(jnp.array(births), jnp.array(deaths), jnp.array(times))
+    pulse_rows.append(
+        {
+            "epsilon": eps,
+            "log W(T)": abs(float(log_nested_w_total(pulse) - log_nested_w_total(exact))),
+            "non-spine density": float(
+                jnp.max(
+                    jnp.abs(
+                        non_spine_log_density(pulse, check_ages)
+                        - non_spine_log_density(exact, check_ages)
+                    )
+                )
+            ),
+        }
+    )
+pulse_df = pd.DataFrame(pulse_rows).melt("epsilon", var_name="quantity", value_name="error")
+fig_pulse = (
+    alt.Chart(pulse_df)
+    .mark_line(point=True)
+    .encode(
+        x=alt.X("epsilon:Q", scale=alt.Scale(type="log"), title="pulse width ε"),
+        y=alt.Y("error:Q", scale=alt.Scale(type="log"), title="absolute log error"),
+        color=alt.Color("quantity:N", scale=alt.Scale(range=PTOLQUAL[:2])),
+    )
+    .properties(title="Pulse limit of the two-disaster scenario", width=400, height=250)
+)
+display(fig_pulse)
+save_chart(fig_pulse, "vds01_pulse_limit", output_dir=figures_dir)
+```
+
+```{python}
+# | label: compile-time-report
+# | cache: false
+# | echo: false
+
+import json
+import os
+from pathlib import Path
+
+doc_name = "constant_rate_disasters.qmd"
+project_dir = Path(os.environ.get("QUARTO_PROJECT_DIR", Path.cwd()))
+compile_log = project_dir / "_output" / "compile_times.json"
+compile_log.parent.mkdir(parents=True, exist_ok=True)
+
+duration_seconds = time.perf_counter() - __compile_start
+timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
+try:
+    data = json.loads(compile_log.read_text()) if compile_log.exists() else {}
+except Exception:
+    data = {}
+
+data[doc_name] = {"duration_seconds": duration_seconds, "timestamp": timestamp}
+compile_log.write_text(json.dumps(data, indent=2, sort_keys=True))
+
+print(f"Render duration (non-cached): {duration_seconds:.2f}s")
+```

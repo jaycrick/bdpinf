@@ -84,7 +84,7 @@ class TestSubject:
 ## Architecture
 
 **bdpinf** is a library for linear birth-death (branching) processes: exact likelihoods, MLE and Bayesian inference, simulation and plotting.
-It has no domain-specific content; the New Testament manuscript application lives in the separate `nt-manuscripts` repo, and rare-event simulation methodology in `bdsurv` (a runtime dependency, installed from its public GitHub repository and pinned to release tag `v0.9.0`, used by `simulation/forward.py` and `simulation/conditioned.py`).
+It has no domain-specific content; the New Testament manuscript application lives in the separate `nt-manuscripts` repo, and rare-event simulation methodology in `bdsurv` (a runtime dependency, installed from its public GitHub repository and pinned to release tag `v0.10.0`, used by `simulation/forward.py` and `simulation/conditioned.py`).
 Public names, signatures and docstrings are in the generated API reference (`great-docs.yml` defines its structure), so this section only records the layering and the ideas that are not obvious from the code.
 
 ### Layers
@@ -127,6 +127,9 @@ Imports may only point at the same or a lower layer; `tests/test_layering.py` en
   Optima often sit on that wall (end slope $w'(T^-)\le 0$ under a fixed zero at $T$, or an interior tangency), where plain Newton cannot converge, so `fit` adds a constrained post-step (`inference.constrained`: `nonneg_margins` rows, SLSQP, KKT Newton polish, `verify_kkt`) for rates exposing `nonneg_margins`, reporting `at_guard`, `kkt_residual` and `constrained_optimum`; `fit_knots` runs it only in its final and joint fits.
 - **Logistic rates.** `LogisticRate(L, k, c, end_time=T, floor=f)` is the rate $f+L\sigma(k(t-c))$ with $k$ of either sign (defective for $k<0$, $f=0$), with the exact `integral` as a stable softplus difference and the midpoint as its `breakpoint`; the floor is a keyword (`LogisticRate.with_floor`) rather than a general sum of rates.
   `to_bdsurv_rate` maps it to `bdsurv.LogisticHazard` (`SumHazard.with_floor` when floored); hazards have no end time, so pass `terminal_time` to the simulators.
+- **Disasters.** `models.disasters.Disasters` (the `bdsurv` type) are known times at which each individual alive dies with probability $p_d$; for one lineage an atom $-\ln(1-p_d)$ in $M$, i.e. $\mathcal W(t_d^+) = (1-p_d)\mathcal W(t_d^-) + p_d$.
+  Where $\mu$ is an integrand weight the atom adds $(p_d/\theta_d)e^{-\Gamma(0,t_d^-]}$ to $I$ (not $m_d$ times the integrand); `nested_terms` inserts a zero-length epoch per disaster (sorted, so traced knots work), `general_terms` wraps the death rate in `DeathWithDisasters` plus an atom segment, and `terms_for` unwraps a wrapped death.
+  Models carry them via `BirthDeathModel.with_disasters`; the simulators take `disasters=`, but bdsurv's splitting and era conditioning do not, and the Gillespie kernel must kill binomially at $t_d$ (not an atom in the total hazard).
 - **Plots.** Reusable, tested builders live in `visualization`; one-off diagnostic charts are built inline in notebooks with `alt.Chart(...)`, the shared `PTOLQUAL` palette and `save_chart`/`display_svg`.
 
 ## Design rules

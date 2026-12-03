@@ -19,6 +19,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from bdpinf.models import math_general, math_nested
+from bdpinf.models.disasters import Disasters, active_disasters
 from bdpinf.models.rate_functions import RateFunction
 
 __all__ = [
@@ -61,6 +62,23 @@ class SampledAges:
         return np.concatenate([[self.spine_age], self.non_spine_ages])
 
 
+def _age_grid(
+    end: float, n_grid: int, disasters: Disasters | None
+) -> NDArray[np.float64]:
+    """Uniform age grid on ``[0, end]`` with both sides of each disaster's jump.
+
+    The non-spine density jumps at the age ``end - t_d``; a point just below
+    it keeps the trapezoid rule from smearing the jump over a grid cell.
+    """
+    grid = np.linspace(0.0, end, n_grid)
+    active = active_disasters(disasters, end)
+    if active is None:
+        return grid
+    jumps = end - np.asarray(active.times)
+    eps = 1e-9 * end
+    return np.unique(np.concatenate([grid, jumps, np.maximum(jumps - eps, 0.0)]))
+
+
 def _inverse_cdf(
     grid: NDArray[np.float64], density: NDArray[np.float64]
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], float]:
@@ -77,6 +95,7 @@ def simulate_ages_from_rates(
     *,
     ensure_non_extinct: bool = True,
     n_grid: int = 4001,
+    disasters: Disasters | None = None,
 ) -> SampledAges:
     r"""Draw one population's ages from the exact age laws.
 
@@ -92,6 +111,9 @@ def simulate_ages_from_rates(
         an empty population.
     n_grid : int
         Grid points for inverting the age CDFs; the error is $O(1/n^2)$.
+    disasters : Disasters | None
+        Known disasters before $T$ (:mod:`bdpinf.models.disasters`); the grid
+        then also holds both sides of the jump of each in the age density.
 
     Returns
     -------
@@ -99,7 +121,7 @@ def simulate_ages_from_rates(
 
     """
     end = float(birth.end_time)
-    terms = math_general.terms_for(birth, death)
+    terms = math_general.terms_for(birth, death, disasters=disasters)
     log_p0, _ = math_nested.log_extinction_and_survival_pr(terms)
     if not ensure_non_extinct and rng.uniform() < float(np.exp(log_p0)):
         return SampledAges(None, np.empty(0, dtype=np.float64), end)
@@ -107,7 +129,7 @@ def simulate_ages_from_rates(
     pi = float(np.exp(-math_nested.log_nested_w_total(terms)))
     size = int(rng.geometric(min(max(pi, 1e-300), 1.0)))
 
-    grid = np.linspace(0.0, end, n_grid)
+    grid = _age_grid(end, n_grid, disasters)
     jgrid = jnp.asarray(grid)
     non_spine_pdf = np.exp(np.asarray(math_general.non_spine_log_density(terms, jgrid)))
     spine_pdf = np.exp(
@@ -140,6 +162,7 @@ def sample_ages_in_ranges(
     *,
     n_draws: int,
     n_grid: int = 4001,
+    disasters: Disasters | None = None,
 ) -> NDArray[np.float64]:
     r"""Draw ages known only to lie in ranges, from the non-spine age density.
 
@@ -166,6 +189,8 @@ def sample_ages_in_ranges(
         Number of independent draws of all ``n`` ages.
     n_grid : int
         Grid points for the CDF.
+    disasters : Disasters | None
+        Known disasters before $T$ (:mod:`bdpinf.models.disasters`).
 
     Returns
     -------
@@ -189,8 +214,8 @@ def sample_ages_in_ranges(
     end = float(birth.end_time)
     lo, hi = np.clip(lo, 0.0, end), np.clip(hi, 0.0, end)
 
-    terms = math_general.terms_for(birth, death)
-    grid = np.linspace(0.0, end, n_grid)
+    terms = math_general.terms_for(birth, death, disasters=disasters)
+    grid = _age_grid(end, n_grid, disasters)
     pdf = np.exp(
         np.asarray(math_general.non_spine_log_density(terms, jnp.asarray(grid)))
     )
@@ -231,6 +256,7 @@ def sample_ages_in_ranges_with_spine(
     *,
     n_draws: int = 1,
     n_grid: int = 4001,
+    disasters: Disasters | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
     r"""Draw ages known only to lie in ranges, choosing the spine first.
 
@@ -278,6 +304,8 @@ def sample_ages_in_ranges_with_spine(
         Number of independent draws of all ``n`` ages and the spine.
     n_grid : int
         Grid points for the CDFs.
+    disasters : Disasters | None
+        Known disasters before $T$ (:mod:`bdpinf.models.disasters`).
 
     Returns
     -------
@@ -306,8 +334,8 @@ def sample_ages_in_ranges_with_spine(
     lo, hi = np.clip(lo, 0.0, end), np.clip(hi, 0.0, end)
     n = lo.size
 
-    terms = math_general.terms_for(birth, death)
-    grid = np.linspace(0.0, end, n_grid)
+    terms = math_general.terms_for(birth, death, disasters=disasters)
+    grid = _age_grid(end, n_grid, disasters)
     jgrid = jnp.asarray(grid)
     pdf = np.exp(np.asarray(math_general.non_spine_log_density(terms, jgrid)))
     spine_pdf = np.exp(

@@ -38,6 +38,7 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from bdpinf.models.disasters import Disasters, active_disasters
 from bdpinf.models.rate_functions import (
     PiecewiseConstantRate,
     PiecewiseCubicRate,
@@ -737,17 +738,24 @@ class BirthDeathModel:
     first.
     With ``knots`` the shared epoch boundaries ``tau<k>`` follow, and both
     families must have ``knots.n_knots + 1`` epochs.
+    ``disasters`` (known times and probabilities, not parameters; see
+    :mod:`bdpinf.models.disasters` and :meth:`with_disasters`) are passed to
+    the likelihood by every fitter and the Bayesian model.
     """
 
     birth: RateModel
     death: RateModel
     knots: FreeKnots | None = None
+    disasters: Disasters | None = None
 
     def __post_init__(self) -> None:
         """Check the two families share an observation window (and the knots)."""
         if not np.isclose(self.birth.end_time, self.death.end_time):
             msg = "birth and death models must share the observation time"
             raise ValueError(msg)
+        object.__setattr__(
+            self, "disasters", active_disasters(self.disasters, self.end_time)
+        )
         if self.knots is not None:
             expected = self.knots.n_knots + 1
             if self.birth.n_epochs != expected or self.death.n_epochs != expected:
@@ -759,6 +767,17 @@ class BirthDeathModel:
             if not np.isclose(self.knots.end_time, self.end_time):
                 msg = "knots and rate families must share the observation time"
                 raise ValueError(msg)
+
+    def with_disasters(self, disasters: Disasters | None) -> "BirthDeathModel":
+        """Return this model with the given known disasters (``None`` removes them).
+
+        Raises
+        ------
+        ValueError
+            If a disaster is at or after the observation time.
+
+        """
+        return dataclasses.replace(self, disasters=disasters)
 
     @classmethod
     def piecewise_constant(

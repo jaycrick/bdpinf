@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from bdpinf.models.disasters import Disasters
 from bdpinf.models.math_age_masses import range_log_masses
 from bdpinf.models.math_general import (
     DEFAULT_NODES,
@@ -514,8 +515,9 @@ def log_likelihood_rates(
     *,
     condition_on_survival: bool = True,
     n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
 ) -> jax.Array:
-    """Log-likelihood of ``data`` under arbitrary birth and death rate functions.
+    r"""Log-likelihood of ``data`` under arbitrary birth and death rate functions.
 
     Formulas: see the sections "Population term" and
     "Unknown Spine (Default Inference Path)" of ``docs/likelihoods.qmd``.
@@ -527,6 +529,8 @@ def log_likelihood_rates(
     A rate that exposes ``min_values()`` (the spline rates) and is negative
     anywhere is invalid: this is the single non-negativity guard for the fitters,
     the Bayesian model and direct calls.
+    ``disasters`` (known, :mod:`bdpinf.models.disasters`) enter every term:
+    $\Gamma$, $M$, the extinction odds and the age densities.
 
     Raises
     ------
@@ -542,6 +546,7 @@ def log_likelihood_rates(
         safe_death,
         condition_on_survival=condition_on_survival,
         n_nodes=n_nodes,
+        disasters=disasters,
     )
     return jnp.where(birth_ok & death_ok, value, -jnp.inf)
 
@@ -553,8 +558,9 @@ def _log_likelihood_rates(
     *,
     condition_on_survival: bool,
     n_nodes: int,
+    disasters: Disasters | None = None,
 ) -> jax.Array:
-    terms = terms_for(birth, death, n_nodes=n_nodes)
+    terms = terms_for(birth, death, n_nodes=n_nodes, disasters=disasters)
     if data.upper_ages is not None and data.weights is not None:
         return _range_log_likelihood(
             terms,
@@ -577,7 +583,7 @@ def _log_likelihood_rates(
     )
 
 
-def log_likelihood(
+def log_likelihood(  # noqa: PLR0913  # public entry point: documented options
     birth_rates: object,
     death_rates: object,
     ages: object,
@@ -589,6 +595,7 @@ def log_likelihood(
     condition_on_survival: bool = True,
     is_ordered: bool = False,
     log_scale_params: bool = False,
+    disasters: Disasters | None = None,
 ) -> jnp.ndarray:
     """Compute the log-likelihood of observed individual ages in a birth--death process.
 
@@ -670,6 +677,8 @@ def log_likelihood(
         and spine_ages is None, the unknown-spine marginal likelihood is used.
     log_scale_params : bool, optional
         If True, treat birth_rates and death_rates as log-scale parameters.
+    disasters : Disasters | None, optional
+        Known disasters before ``times[-1]`` (:mod:`bdpinf.models.disasters`).
 
     Returns
     -------
@@ -727,7 +736,7 @@ def log_likelihood(
         birth_rates, death_rates, times
     )
     return _log_likelihood_core(
-        nested_terms(birth_rates, death_rates, times),
+        nested_terms(birth_rates, death_rates, times, disasters),
         ages,
         spine_ages,
         ns_arr,
@@ -1054,11 +1063,13 @@ def calculate_unknown_spine_mixture_age_density_rates(
     num_individuals: int,
     *,
     n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
 ) -> jnp.ndarray:
     """Age density of a random individual when the spine is unknown.
 
     Same as :func:`calculate_unknown_spine_mixture_age_density` for arbitrary
-    :class:`~bdpinf.models.rate_functions.RateFunction` birth and death rates.
+    :class:`~bdpinf.models.rate_functions.RateFunction` birth and death rates,
+    with optional known ``disasters``.
     """
     if num_individuals <= 0:
         msg = "num_individuals must be a positive integer."
@@ -1070,7 +1081,7 @@ def calculate_unknown_spine_mixture_age_density_rates(
     else:
         log_n_minus_one = jnp.array(-jnp.inf, dtype=jnp.float64)
     log_non_spine, log_spine = age_log_densities(
-        terms_for(birth, death, n_nodes=n_nodes), age_grid_arr
+        terms_for(birth, death, n_nodes=n_nodes, disasters=disasters), age_grid_arr
     )
     ab = jnp.stack([log_n_minus_one + log_non_spine, log_spine])
     return jnp.exp(jax.scipy.special.logsumexp(ab, axis=0) - log_n)
