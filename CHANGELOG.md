@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-03
+
+### Fixed
+
+- `models.math_general` / `models.math_age_masses`: with general (non piecewise-constant) rates and disasters, a birth time exactly on a disaster time mixed the values just before and just after it.
+  A range edge exactly on a disaster age gave a wrong spine mass (a lower edge) or NaN (an upper edge) in `range_log_masses` / `cdf_log_masses`, and so in `fit` and `log_likelihood_rates` with `AgeData.from_ranges` data; `log_nested_w` was also wrong there.
+  Every quantity now takes its value just before the disaster, as the piecewise-constant backend and the densities already did (#14).
+
 ## [0.10.1] - 2026-12-03
 
 ### Added
