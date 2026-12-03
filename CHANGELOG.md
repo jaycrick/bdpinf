@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-03
+
+### Added
+
+- `simulation`: `simulate_survival_splitting` passes `SplittingConfig.disasters` (new in `bdsurv` 0.10.1) to each conditioned process; the era-conditioned samplers (re-exported from `bdsurv`) take `disasters=`.
+- `simulation`: `simulate_bdp_ages_from_distributions` and `simulate_bdp_ages_given_size` take `disasters=` (population size, spine atom and age densities with the disasters; rejection envelopes include both sides of each density jump); `BirthDeathProcess.from_age_samples` takes `disasters`.
+- `analysis`: `FitModelConfig.disasters` adds known disasters to the model fitted by `fit_single_model`.
+- The disasters validation notebook checks splitting and the contours given the population size or the ages against theory.
+
+### Changed
+
+- Requires `bdsurv` 0.10.1 (disasters in splitting, the conditioned contours and era conditioning).
+
 ## [0.10.0] - 2026-12-03
 
 ### Added

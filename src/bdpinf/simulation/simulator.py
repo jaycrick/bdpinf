@@ -13,11 +13,13 @@ from typing import NamedTuple
 import jax.numpy as jnp
 import numpy as np
 
+from bdpinf.models.disasters import Disasters, active_disasters
 from bdpinf.models.math_extinction import calculate_extinction_pr
 from bdpinf.models.math_nested import (
     NestedTerms,
     nested_terms,
     non_spine_log_density,
+    spine_log_atom,
     spine_log_density,
 )
 from bdpinf.models.math_populations import population_geometric_parameter
@@ -57,16 +59,32 @@ def _envelope_from_density_values(density_vals: np.ndarray) -> float:
     return envelope
 
 
+def _jump_ages(max_time: float, disasters: Disasters | None) -> np.ndarray:
+    """Return both sides of the age ``T - t_d`` of each disaster, inside ``(0, T)``.
+
+    The age densities jump there (``docs/likelihoods.qmd``, section "Disasters").
+    """
+    if disasters is None:
+        return np.empty(0)
+    jumps = max_time - np.asarray(disasters.times, dtype=np.float64)
+    sides = np.concatenate([jumps * (1.0 - 1e-12), jumps * (1.0 + 1e-12)])
+    return sides[(sides > 0.0) & (sides < max_time)]
+
+
 def _spine_envelope(
     terms: NestedTerms,
     max_time: float,
     continuous_mass: float,
     *,
     grid_size: int = 2048,
+    extra_ages: np.ndarray | None = None,
 ) -> float:
     """Envelope of the normalised continuous spine density, in one vectorised call."""
-    # A dense grid gives a robust envelope estimate for smooth age densities.
+    # A dense grid gives a robust envelope estimate for smooth age densities;
+    # ``extra_ages`` adds both sides of each jump of a density with disasters.
     grid = np.linspace(0.0, max_time, num=grid_size, endpoint=False)
+    if extra_ages is not None and extra_ages.size:
+        grid = np.sort(np.concatenate([grid, extra_ages]))
     log_lik = np.asarray(spine_log_density(terms, jnp.asarray(grid)), dtype=np.float64)
     with np.errstate(over="ignore", invalid="ignore"):
         density = np.exp(log_lik)
@@ -95,20 +113,18 @@ def _draw_from_density_by_rejection(
     raise RuntimeError(msg)
 
 
-def _sample_spine_ages(
+def _spine_boundary_mass(
     birth_rate: float,
     death_rate: float,
     max_time: float,
-    rng: np.random.Generator,
+    terms: NestedTerms,
     *,
-    n_samples: int,
-) -> list[float]:
-    if n_samples < 0:
-        msg = "n_samples must be non-negative"
-        raise ValueError(msg)
-    if n_samples == 0:
-        return []
-
+    disasters: Disasters | None,
+) -> float:
+    """Return ``P(spine age = T)``, the root alive at ``T``."""
+    if disasters is not None:
+        # The root survives every disaster as well: the general atom.
+        return float(jnp.exp(spine_log_atom(terms)))
     # P(spine_age = T): discrete boundary mass at observation time.
     is_critical = np.isclose(birth_rate, death_rate, rtol=1e-12)
     if is_critical:
@@ -120,11 +136,31 @@ def _sample_spine_ages(
             death_rate * np.exp(-birth_rate * max_time)
         )
         boundary_mass = numerator / denominator
+    return float(boundary_mass)
+
+
+def _sample_spine_ages(
+    birth_rate: float,
+    death_rate: float,
+    max_time: float,
+    rng: np.random.Generator,
+    *,
+    n_samples: int,
+    disasters: Disasters | None = None,
+) -> list[float]:
+    if n_samples < 0:
+        msg = "n_samples must be non-negative"
+        raise ValueError(msg)
+    if n_samples == 0:
+        return []
+
+    terms = nested_terms(birth_rate, death_rate, max_time, disasters)
+    boundary_mass = _spine_boundary_mass(
+        birth_rate, death_rate, max_time, terms, disasters=disasters
+    )
     boundary_mass = float(np.clip(boundary_mass, 0.0, 1.0))
 
     continuous_mass = max(1.0 - boundary_mass, np.finfo(float).tiny)
-
-    terms = nested_terms(birth_rate, death_rate, max_time)
 
     def normalized_continuous_density(age: float) -> float:
         log_lik = spine_log_density(terms, age).sum()
@@ -143,7 +179,12 @@ def _sample_spine_ages(
             sampled_ages.append(max_time)
             continue
         if envelope is None:
-            envelope = _spine_envelope(terms, max_time, continuous_mass)
+            envelope = _spine_envelope(
+                terms,
+                max_time,
+                continuous_mass,
+                extra_ages=_jump_ages(max_time, disasters),
+            )
         sampled_ages.append(
             _draw_from_density_by_rejection(
                 density_fn=normalized_continuous_density,
@@ -160,6 +201,7 @@ def _build_non_spine_sampling_context(
     birth_rate: float,
     death_rate: float,
     max_time: float,
+    disasters: Disasters | None = None,
 ) -> _NonSpineSamplingContext:
 
     exp_lambda_t = np.exp(-birth_rate * max_time)
@@ -182,6 +224,15 @@ def _build_non_spine_sampling_context(
         proposal_scale = (birth_rate - death_rate * exp_growth) / denom_growth
 
     envelope_constant = proposal_scale * (denom_lambda / birth_rate)
+    terms = nested_terms(birth_rate, death_rate, max_time, disasters)
+    if disasters is not None:
+        # No closed-form bound with disasters: the largest density-to-proposal
+        # ratio on a grid with both sides of each jump, with a 5% margin.
+        grid = np.linspace(0.0, max_time, num=2048, endpoint=False)
+        grid = np.sort(np.concatenate([grid, _jump_ages(max_time, disasters)]))
+        log_target = np.asarray(non_spine_log_density(terms, jnp.asarray(grid)))
+        log_proposal = np.log(birth_rate / denom_lambda) - birth_rate * grid
+        envelope_constant = 1.05 * float(np.exp(np.max(log_target - log_proposal)))
     if envelope_constant <= 0.0 or not np.isfinite(envelope_constant):
         msg = "Invalid non-spine envelope constant"
         raise RuntimeError(msg)
@@ -192,7 +243,7 @@ def _build_non_spine_sampling_context(
         max_time=max_time,
         denom_lambda=denom_lambda,
         envelope_constant=envelope_constant,
-        terms=nested_terms(birth_rate, death_rate, max_time),
+        terms=terms,
     )
 
 
@@ -234,6 +285,7 @@ def _sample_non_spine_ages(
     rng: np.random.Generator,
     *,
     n_samples: int,
+    disasters: Disasters | None = None,
 ) -> list[float]:
     if n_samples < 0:
         msg = "n_samples must be non-negative"
@@ -245,6 +297,7 @@ def _sample_non_spine_ages(
         birth_rate=birth_rate,
         death_rate=death_rate,
         max_time=max_time,
+        disasters=disasters,
     )
 
     return [
@@ -258,6 +311,8 @@ def simulate_bdp_ages_from_distributions(
     max_time: object,
     rng: np.random.Generator,
     ensure_non_extinct: bool = False,
+    *,
+    disasters: Disasters | None = None,
 ) -> BirthDeathProcess:
     """Sample population size and individual ages from BDP-derived distributions.
 
@@ -278,6 +333,9 @@ def simulate_bdp_ages_from_distributions(
     ensure_non_extinct
         If True, force a non-zero population draw by sampling
         from the conditional geometric component only.
+    disasters
+        Known disasters (:mod:`bdpinf.models.disasters`), strictly before
+        ``max_time``, used by every distribution; the process stores them.
 
     Returns
     -------
@@ -303,16 +361,19 @@ def simulate_bdp_ages_from_distributions(
     _b = jnp.array([br], dtype=jnp.float64)
     _d = jnp.array([dr], dtype=jnp.float64)
     _t = jnp.array([mt], dtype=jnp.float64)
+    disasters = active_disasters(disasters, mt)
+    geometric = float(population_geometric_parameter(_b, _d, _t, disasters=disasters))
+    extinct = float(calculate_extinction_pr(_b, _d, _t, disasters=disasters))
 
     pop_size: int
     if ensure_non_extinct:
-        pop_size = rng.geometric(float(population_geometric_parameter(_b, _d, _t)))
-    elif rng.uniform() < float(calculate_extinction_pr(_b, _d, _t)):
+        pop_size = rng.geometric(geometric)
+    elif rng.uniform() < extinct:
         pop_size = 0
     else:
-        pop_size = rng.geometric(float(population_geometric_parameter(_b, _d, _t)))
+        pop_size = rng.geometric(geometric)
 
-    return _ages_at_population_size(br, dr, mt, pop_size, rng)
+    return _ages_at_population_size(br, dr, mt, pop_size, rng, disasters=disasters)
 
 
 def _ages_at_population_size(
@@ -321,13 +382,17 @@ def _ages_at_population_size(
     mt: float,
     pop_size: int,
     rng: np.random.Generator,
+    *,
+    disasters: Disasters | None = None,
 ) -> BirthDeathProcess:
     """Sample one spine age and ``pop_size - 1`` non-spine ages."""
     ages: dict[str, list[float]] = {"spine": [], "non_spine": []}
     if pop_size > 0:
-        ages["spine"] = _sample_spine_ages(br, dr, mt, rng=rng, n_samples=1)
+        ages["spine"] = _sample_spine_ages(
+            br, dr, mt, rng=rng, n_samples=1, disasters=disasters
+        )
         ages["non_spine"] = _sample_non_spine_ages(
-            br, dr, mt, rng=rng, n_samples=pop_size - 1
+            br, dr, mt, rng=rng, n_samples=pop_size - 1, disasters=disasters
         )
 
     return BirthDeathProcess.from_age_samples(
@@ -336,6 +401,7 @@ def _ages_at_population_size(
         epoch_end_times=mt,
         birth_rates=br,
         death_rates=dr,
+        disasters=disasters,
     )
 
 
@@ -345,6 +411,8 @@ def simulate_bdp_ages_given_size(
     max_time: object,
     population_size: int,
     rng: np.random.Generator,
+    *,
+    disasters: Disasters | None = None,
 ) -> BirthDeathProcess:
     """Sample individual ages for a fixed population size.
 
@@ -360,6 +428,8 @@ def simulate_bdp_ages_given_size(
         Number of surviving individuals (at least 1).
     rng
         NumPy random number generator.
+    disasters
+        As in :func:`simulate_bdp_ages_from_distributions`.
 
     Returns
     -------
@@ -383,4 +453,11 @@ def simulate_bdp_ages_given_size(
     if population_size < 1:
         msg = "population_size must be at least 1"
         raise ValueError(msg)
-    return _ages_at_population_size(br, dr, mt, int(population_size), rng)
+    return _ages_at_population_size(
+        br,
+        dr,
+        mt,
+        int(population_size),
+        rng,
+        disasters=active_disasters(disasters, mt),
+    )

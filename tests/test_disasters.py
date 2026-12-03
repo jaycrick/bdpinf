@@ -33,7 +33,7 @@ PULSE_EPS = 1e-7
 def _pulse_arrays(
     eps: float = PULSE_EPS,
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
-    """The two disasters as death-rate pulses ``m / eps`` of width ``eps``."""
+    """Return the two disasters as death-rate pulses ``m / eps`` of width ``eps``."""
     m1, m2 = -math.log(0.5), -math.log(0.7)
     times = jnp.array([2.0, 2.0 + eps, 3.0, 4.0, 4.0 + eps, T])
     birth = jnp.array([1.0, 1.0, 1.0, 1.3, 1.3, 1.3])
@@ -186,7 +186,7 @@ class TestDisasters:
         model = BirthDeathModel.piecewise_constant([T])
         with pytest.raises(ValueError, match="before the terminal time"):
             model.with_disasters(Disasters.at(7.0, 0.1))
-        with pytest.raises(TypeError, match="disasters=..."):
+        with pytest.raises(TypeError, match=r"disasters=\.\.\."):
             to_bdsurv_rate(DeathWithDisasters(_pc_rates()[1], TWO))
 
     def test_fit_with_known_disasters_recovers_rates(self) -> None:
