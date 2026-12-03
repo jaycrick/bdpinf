@@ -339,10 +339,42 @@ def spine_log_atom(terms: AgeTerms) -> jax.Array:
 
 
 def _segment_of(terms: GeneralTerms, s: jax.Array) -> jax.Array:
-    """Index of the segment ``(e_k, e_{k+1}]`` containing each ``s``."""
+    r"""Index of the segment ``(e_k, e_{k+1}]`` containing each ``s``.
+
+    A disaster time $t_d$ ends the segment before the zero-length atom
+    segment, so the sums before and after ``k`` give the left limit at
+    $s = t_d$; :func:`_log_theta_at` puts $\Gamma$ and $M$ on the same side.
+    """
     return jnp.clip(
         jnp.searchsorted(terms.edges[1:], s, side="left"), 0, terms.edges.shape[0] - 2
     )
+
+
+def _log_theta_at(death: RateFunction, s: jax.Array) -> jax.Array:
+    r"""Return $\sum \ln\theta_d$ over the disasters at exactly ``s`` (else 0).
+
+    ``death.integral(0, s)`` includes the atom $m_d = -\ln\theta_d$ at
+    $s = t_d$ and ``death.integral(s, T)`` excludes it (the right limit);
+    adding ``_log_theta_at`` to the first and subtracting it from the second
+    gives the left limit, consistent with :func:`_segment_of` (issue #14).
+    """
+    if not isinstance(death, DeathWithDisasters):
+        return jnp.zeros_like(s)
+    times, log_theta = disaster_arrays(death.disasters)
+    at = times == s[..., None]
+    return jnp.sum(jnp.where(at, log_theta, 0.0), axis=-1)
+
+
+def _gamma_before(terms: GeneralTerms, s: jax.Array) -> jax.Array:
+    r"""Return $\Gamma(0, s^-)$: a disaster at exactly ``s`` is not yet included."""
+    zero = jnp.zeros_like(s)
+    birth, death = terms.birth, terms.death
+    return birth.integral(zero, s) - death.integral(zero, s) - _log_theta_at(death, s)
+
+
+def _death_after(terms: GeneralTerms, s: jax.Array) -> jax.Array:
+    r"""Return $M(s^-, T]$: a disaster at exactly ``s`` is included."""
+    return terms.death.integral(s, terms.edges[-1]) - _log_theta_at(terms.death, s)
 
 
 def _log_w_at(terms: GeneralTerms, s: jax.Array, k: jax.Array) -> jax.Array:
@@ -354,9 +386,7 @@ def _log_w_at(terms: GeneralTerms, s: jax.Array, k: jax.Array) -> jax.Array:
     birth, death = terms.birth, terms.death
     part = _log_integral(death, birth, death, terms.edges[k], s, n_nodes=terms.n_nodes)
     log_i_s = jnp.logaddexp(terms.log_i_before[k], part)
-    zero = jnp.zeros_like(s)
-    gamma_s = birth.integral(zero, s) - death.integral(zero, s)
-    return gamma_s + jnp.logaddexp(0.0, log_i_s)
+    return _gamma_before(terms, s) + jnp.logaddexp(0.0, log_i_s)
 
 
 def log_non_spine_cdf_kernel(terms: GeneralTerms, s: jax.Array) -> jax.Array:
@@ -370,13 +400,10 @@ def log_non_spine_cdf_kernel(terms: GeneralTerms, s: jax.Array) -> jax.Array:
     $\lambda$-integral, which is subtraction-free in log space.
     """
     birth, death = terms.birth, terms.death
-    end = terms.edges[-1]
     k = _segment_of(terms, s)
     part = _log_integral(birth, birth, death, terms.edges[k], s, n_nodes=terms.n_nodes)
     log_l_s = jnp.logaddexp(terms.log_l_before[k], part)
-    zero = jnp.zeros_like(s)
-    gamma_s = birth.integral(zero, s) - death.integral(zero, s)
-    return gamma_s + log_l_s - death.integral(s, end)
+    return _gamma_before(terms, s) + log_l_s - _death_after(terms, s)
 
 
 def log_spine_cdf_kernel(terms: GeneralTerms, s: jax.Array) -> jax.Array:
@@ -397,10 +424,10 @@ def log_spine_cdf_kernel(terms: GeneralTerms, s: jax.Array) -> jax.Array:
     log_l_mu = restore_neg_inf(
         terms.gamma_total + jnp.logaddexp(part, terms.log_i_after[k])
     )
-    zero = jnp.zeros_like(s)
-    gamma_s = birth.integral(zero, s) - death.integral(zero, s)
+    # Gamma(s, T] at the left limit, like L_mu from the segment lookup: at
+    # s = t_d both include the disaster (issue #14).
     return -birth.integral(s, end) + jnp.logaddexp(
-        log_l_mu, terms.gamma_total - gamma_s
+        log_l_mu, terms.gamma_total - _gamma_before(terms, s)
     )
 
 
@@ -438,10 +465,7 @@ def _prepare(terms: GeneralTerms, ages: jax.Array) -> _Pass:
 def _non_spine(terms: GeneralTerms, p: _Pass) -> jax.Array:
     log_norm = math_nested.log_nested_w_minus_one(terms)
     value = (
-        p.log_birth
-        + _log_w_at(terms, p.s, p.k)
-        - terms.death.integral(p.s, terms.edges[-1])
-        - log_norm
+        p.log_birth + _log_w_at(terms, p.s, p.k) - _death_after(terms, p.s) - log_norm
     )
     return jnp.where(log_norm < 0.5 * LOG_ZERO, -jnp.inf, value)
 

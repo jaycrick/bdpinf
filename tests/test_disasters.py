@@ -15,6 +15,7 @@ from bdpinf.models import math_general as mg
 from bdpinf.models import math_nested as mn
 from bdpinf.models.disasters import DeathWithDisasters, Disasters
 from bdpinf.models.math_age_densities import non_spine_age_cdf, spine_age_cdf
+from bdpinf.models.math_age_masses import range_log_masses
 from bdpinf.models.math_extinction import calculate_extinction_pr
 from bdpinf.models.rate_functions import PiecewiseConstantRate, PiecewiseLinearRate
 from bdpinf.simulation import simulate_birth_death, simulate_birth_death_lifespans
@@ -73,6 +74,25 @@ def _linear_rates(
             times,
         ),
     )
+
+
+# Ranges whose edges sit exactly on the disaster ages T - 2 = 4 and T - 4 = 2,
+# as lower edges, upper edges and both (issue #14).
+EDGE_LOWER = jnp.array([4.0, 2.0, 2.0, 1.0, 3.0, 0.5])
+EDGE_UPPER = jnp.array([5.0, 3.0, 4.0, 2.0, 4.0, 6.0])
+SHIFT = 1e-9
+
+
+def _terms_both_rates() -> dict[str, mg.AgeTerms]:
+    """Return the general-backend terms for linear and constant rates, with TWO."""
+    birth, death = _linear_rates(pulse=False)
+    pc_birth, pc_death = _pc_rates()
+    return {
+        "linear": mg.terms_for(birth, death, disasters=TWO),
+        "constant, quadrature": mg.terms_for(
+            pc_birth, pc_death, disasters=TWO, method="quadrature"
+        ),
+    }
 
 
 def _all_quantities(terms: mg.AgeTerms) -> list[jax.Array]:
@@ -253,3 +273,75 @@ class TestDisasters:
         )
         se = math.sqrt(p0 * (1 - p0) / n)
         assert abs(np.mean(sizes == 0) - p0) < 4 * se
+
+    def test_range_edges_on_a_disaster_age(self) -> None:
+        # Both age CDFs are continuous at a disaster, so a range edge exactly
+        # on a disaster age must give the masses of the edge moved off it.
+        for name, terms in _terms_both_rates().items():
+            ns, sp = range_log_masses(terms, EDGE_LOWER, EDGE_UPPER)
+            ns_q, sp_q = range_log_masses(
+                terms, EDGE_LOWER, EDGE_UPPER, quadrature=True
+            )
+            for shift in (-SHIFT, SHIFT):
+                lo = jnp.where(
+                    jnp.isin(EDGE_LOWER, jnp.array([2.0, 4.0])),
+                    EDGE_LOWER + shift,
+                    EDGE_LOWER,
+                )
+                hi = jnp.where(
+                    jnp.isin(EDGE_UPPER, jnp.array([2.0, 4.0])),
+                    EDGE_UPPER + shift,
+                    EDGE_UPPER,
+                )
+                ns_off, sp_off = range_log_masses(terms, lo, hi)
+                np.testing.assert_allclose(sp, sp_off, atol=1e-6, err_msg=name)
+                np.testing.assert_allclose(ns, ns_off, atol=1e-6, err_msg=name)
+            assert bool(jnp.all(jnp.isfinite(sp))), name
+            np.testing.assert_allclose(sp, sp_q, atol=1e-8, err_msg=name)
+            np.testing.assert_allclose(ns, ns_q, atol=1e-8, err_msg=name)
+
+    def test_values_at_a_disaster_time_are_left_limits(self) -> None:
+        # At s = t_d exactly every quantity takes its value just before the
+        # disaster, in both backends: W jumps there, the CDFs do not.
+        pc_birth, pc_death = _pc_rates()
+        exact = mg.terms_for(pc_birth, pc_death, disasters=TWO)
+        times = jnp.array([2.0, 4.0])
+        before = times - SHIFT
+        for name, terms in _terms_both_rates().items():
+            for fn in (
+                mg.log_nested_w,
+                mg.log_spine_cdf_kernel,
+                mg.log_non_spine_cdf_kernel,
+            ):
+                if fn is not mg.log_nested_w and isinstance(terms, mn.NestedTerms):
+                    continue
+                np.testing.assert_allclose(
+                    fn(terms, times), fn(terms, before), atol=1e-7, err_msg=name
+                )
+            ages = T - times
+            np.testing.assert_allclose(
+                mg.age_log_densities(terms, ages),
+                mg.age_log_densities(terms, ages + SHIFT),
+                atol=1e-7,
+                err_msg=name,
+            )
+        quadrature = _terms_both_rates()["constant, quadrature"]
+        np.testing.assert_allclose(
+            mg.log_nested_w(quadrature, times),
+            mg.log_nested_w(exact, times),
+            atol=1e-10,
+        )
+
+    def test_likelihood_with_a_range_edge_on_a_disaster_age(self) -> None:
+        birth, death = _linear_rates(pulse=False)
+        on = AgeData.from_ranges(EDGE_LOWER, EDGE_UPPER, T)
+        off = AgeData.from_ranges(
+            jnp.where(EDGE_LOWER == 4.0, 4.0 + SHIFT, EDGE_LOWER),
+            jnp.where(EDGE_UPPER == 4.0, 4.0 - SHIFT, EDGE_UPPER),
+            T,
+        )
+        value = log_likelihood_rates(on, birth, death, disasters=TWO)
+        assert bool(jnp.isfinite(value))
+        np.testing.assert_allclose(
+            value, log_likelihood_rates(off, birth, death, disasters=TWO), atol=1e-6
+        )
