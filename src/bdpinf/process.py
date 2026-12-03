@@ -17,6 +17,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from bdpinf.inference.likelihood import log_likelihood as _log_likelihood
+from bdpinf.models.disasters import Disasters, active_disasters
 from bdpinf.models.genealogy import genealogy_dfs_order as _genealogy_dfs_order
 from bdpinf.models.math_populations import check_conditioning
 from bdpinf.models.validation import (
@@ -109,6 +110,7 @@ class BirthDeathProcess:
         records: pd.DataFrame | None = None,
         spine_ages: NumericInput | None = None,
         non_spine_ages: NumericInput | None = None,
+        disasters: Disasters | None = None,
     ) -> None:
         """Initialize birth-death process with observation data.
 
@@ -126,6 +128,9 @@ class BirthDeathProcess:
             Individual creation-rate vector (λ) - optional
         death_rates
             Individual loss-rate vector (μ) - optional
+        disasters
+            Known disasters (:mod:`bdpinf.models.disasters`), on the same clock
+            as ``epoch_end_times``; used by :meth:`log_likelihood`.
 
         """
         self.creation_times: list[float] = creation_times.copy()
@@ -137,6 +142,9 @@ class BirthDeathProcess:
             initial_population,
         )
         self._validate_start_time_window()
+        self.disasters: Disasters | None = active_disasters(
+            disasters, float(self._epoch_end_times[-1])
+        )
 
         # Parameters can be provided at initialization or fitted later
         self._birth_rates: jax.Array | None = (
@@ -184,6 +192,7 @@ class BirthDeathProcess:
         initial_population: int = 1,
         birth_rates: NumericInput | None = None,
         death_rates: NumericInput | None = None,
+        disasters: Disasters | None = None,
     ) -> BirthDeathProcess:
         """Build a process from a full individual event table."""
         required_columns = {
@@ -211,6 +220,7 @@ class BirthDeathProcess:
             birth_rates=birth_rates,
             death_rates=death_rates,
             records=records.copy(),
+            disasters=disasters,
         )
 
     @classmethod
@@ -804,6 +814,12 @@ class BirthDeathProcess:
             raise ValueError(msg)
 
         ages, spine_ages = self._likelihood_ages()
+        disasters = self.disasters
+        if disasters is not None and self.start_time != 0.0:
+            disasters = Disasters.at(
+                [t - self.start_time for t in disasters.times],
+                list(disasters.probabilities),
+            )
         return _log_likelihood(
             birth_rates=self._birth_rates,
             death_rates=self._death_rates,
@@ -812,6 +828,7 @@ class BirthDeathProcess:
             spine_ages=spine_ages,
             initial_population=self.initial_population,
             condition_on_survival=condition_on_survival,
+            disasters=disasters,
         )
 
     def update_parameters(

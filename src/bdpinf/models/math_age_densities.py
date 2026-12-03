@@ -41,6 +41,7 @@ import jax
 import jax.numpy as jnp
 
 from bdpinf.models import math_general
+from bdpinf.models.disasters import DeathWithDisasters, Disasters, active_disasters
 from bdpinf.models.math_general import DEFAULT_NODES, gauss_legendre
 from bdpinf.models.rate_functions import RateFunction
 
@@ -62,9 +63,23 @@ Method = Literal["auto", "quadrature"]
 
 
 def _terms(
-    birth: RateFunction, death: RateFunction, n_nodes: int, method: Method
+    birth: RateFunction,
+    death: RateFunction,
+    n_nodes: int,
+    method: Method,
+    disasters: Disasters | None = None,
 ) -> math_general.AgeTerms:
-    return math_general.terms_for(birth, death, n_nodes=n_nodes, method=method)
+    return math_general.terms_for(
+        birth, death, n_nodes=n_nodes, method=method, disasters=disasters
+    )
+
+
+def _with_disasters(
+    birth: RateFunction, death: RateFunction, disasters: Disasters | None
+) -> RateFunction:
+    """``death`` wrapped with the disasters (for their kinks), or as given."""
+    active = active_disasters(disasters, birth.end_time)
+    return death if active is None else DeathWithDisasters(death, active)
 
 
 def _sorted_breakpoints(*rates: RateFunction) -> jax.Array:
@@ -90,6 +105,7 @@ def log_nested_w_general(
     *,
     n_nodes: int = DEFAULT_NODES,
     method: Method = "auto",
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     r"""Return $\ln \mathcal W(b)$, where $\pi(b) = 1/\mathcal W(b)$.
 
@@ -105,9 +121,14 @@ def log_nested_w_general(
         Gauss-Legendre nodes per segment (quadrature path only).
     method : {"auto", "quadrature"}
         See :data:`Method`.
+    disasters : Disasters | None
+        Disasters before $T$ (:mod:`bdpinf.models.disasters`), or ``None``.
+        Every function of this module takes them.
 
     """
-    return math_general.log_nested_w(_terms(birth, death, n_nodes, method), b)
+    return math_general.log_nested_w(
+        _terms(birth, death, n_nodes, method, disasters), b
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +143,7 @@ def spine_age_log_density(
     *,
     n_nodes: int = DEFAULT_NODES,
     method: Method = "auto",
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     r"""Log density of the continuous part of the spine age $A^*$, ``0 < a < T``.
 
@@ -130,7 +152,7 @@ def spine_age_log_density(
     The atom at $a = T$ is :func:`spine_age_log_atom`.
     """
     return math_general.spine_log_density(
-        _terms(birth, death, n_nodes, method), ages, atom_at_boundary=False
+        _terms(birth, death, n_nodes, method, disasters), ages, atom_at_boundary=False
     )
 
 
@@ -140,13 +162,14 @@ def spine_age_log_atom(
     *,
     n_nodes: int = DEFAULT_NODES,
     method: Method = "auto",
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     r"""Log of $\Pr(A^* = T) = \mathcal W(T) e^{-\Lambda(0,T]}$.
 
     Formula and symbols: see the module docstring.
 
     """
-    return math_general.spine_log_atom(_terms(birth, death, n_nodes, method))
+    return math_general.spine_log_atom(_terms(birth, death, n_nodes, method, disasters))
 
 
 def non_spine_age_log_density(
@@ -156,6 +179,7 @@ def non_spine_age_log_density(
     *,
     n_nodes: int = DEFAULT_NODES,
     method: Method = "auto",
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     r"""Log density of the non-spine age $A$, ``0 < a < T``.
 
@@ -163,7 +187,7 @@ def non_spine_age_log_density(
 
     """
     return math_general.non_spine_log_density(
-        _terms(birth, death, n_nodes, method), ages
+        _terms(birth, death, n_nodes, method, disasters), ages
     )
 
 
@@ -174,6 +198,7 @@ def age_log_densities_general(
     *,
     n_nodes: int = DEFAULT_NODES,
     method: Method = "auto",
+    disasters: Disasters | None = None,
 ) -> tuple[jax.Array, jax.Array]:
     """Return the continuous ``(non_spine, spine)`` log densities in one call.
 
@@ -182,7 +207,7 @@ def age_log_densities_general(
     For piecewise-constant rates both come from one shared pass.
     """
     return math_general.age_log_densities(
-        _terms(birth, death, n_nodes, method), ages, atom_at_boundary=False
+        _terms(birth, death, n_nodes, method, disasters), ages, atom_at_boundary=False
     )
 
 
@@ -216,6 +241,7 @@ def non_spine_age_cdf(
     death: RateFunction,
     *,
     n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     """CDF $F_A(a)$ of the non-spine age.
 
@@ -225,9 +251,11 @@ def non_spine_age_cdf(
     end = birth.end_time
     a = jnp.minimum(jnp.asarray(ages, dtype=jnp.float64), end)
     return _integrate_age_density(
-        lambda x: non_spine_age_log_density(x, birth, death, n_nodes=n_nodes),
+        lambda x: non_spine_age_log_density(
+            x, birth, death, n_nodes=n_nodes, disasters=disasters
+        ),
         a,
-        _age_kinks(birth, death),
+        _age_kinks(birth, _with_disasters(birth, death, disasters)),
         n_nodes,
     )
 
@@ -238,6 +266,7 @@ def spine_age_cdf(
     death: RateFunction,
     *,
     n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     """CDF $F_{A^*}(a)$ of the spine age, including the atom at ``T``.
 
@@ -247,12 +276,16 @@ def spine_age_cdf(
     end = birth.end_time
     ages = jnp.asarray(ages, dtype=jnp.float64)
     cont = _integrate_age_density(
-        lambda x: spine_age_log_density(x, birth, death, n_nodes=n_nodes),
+        lambda x: spine_age_log_density(
+            x, birth, death, n_nodes=n_nodes, disasters=disasters
+        ),
         jnp.minimum(ages, end),
-        _age_kinks(birth, death),
+        _age_kinks(birth, _with_disasters(birth, death, disasters)),
         n_nodes,
     )
-    atom = jnp.exp(spine_age_log_atom(birth, death, n_nodes=n_nodes))
+    atom = jnp.exp(
+        spine_age_log_atom(birth, death, n_nodes=n_nodes, disasters=disasters)
+    )
     return cont + jnp.where(ages >= end, atom, 0.0)
 
 
@@ -262,6 +295,7 @@ def random_individual_cdf(
     death: RateFunction,
     *,
     n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     r"""CDF $F_{A^\dagger}$ of the age of a uniformly chosen individual.
 
@@ -269,9 +303,13 @@ def random_individual_cdf(
     $w_{A^*} = -\pi(T)\ln\pi(T) / (1 - \pi(T))$ and
     $w_A = 1 - w_{A^*}$.
     """
-    log_w_t = log_nested_w_general(birth, death, birth.end_time, n_nodes=n_nodes)
+    log_w_t = log_nested_w_general(
+        birth, death, birth.end_time, n_nodes=n_nodes, disasters=disasters
+    )
     pi_t = jnp.exp(-log_w_t)
     w_spine = pi_t * log_w_t / -jnp.expm1(-log_w_t)
     return (1.0 - w_spine) * non_spine_age_cdf(
-        ages, birth, death, n_nodes=n_nodes
-    ) + w_spine * spine_age_cdf(ages, birth, death, n_nodes=n_nodes)
+        ages, birth, death, n_nodes=n_nodes, disasters=disasters
+    ) + w_spine * spine_age_cdf(
+        ages, birth, death, n_nodes=n_nodes, disasters=disasters
+    )

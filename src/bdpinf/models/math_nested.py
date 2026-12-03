@@ -40,6 +40,12 @@ Key relations (all exact):
   / (\mathcal W(T) - 1)$.
 - Spine age: $f^*(a) = \lambda(T-a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T-a,T)$,
   with atom $\Pr(A^*=T) = \mathcal W(T)\,e^{-\Lambda(0,T]}$.
+- A disaster $(t_d, p_d)$ is a zero-length epoch at $t_d$ with
+  $\Gamma$-increment $\ln\theta_d$ ($\theta_d = 1 - p_d$), $M$-increment
+  $-\ln\theta_d$, $I$-term $(p_d/\theta_d)\,e^{-\Gamma(0,t_d^-]}$ and
+  $L_\mu$-term $p_d\,e^{\Gamma(t_d^+,T]}$ (:mod:`bdpinf.models.disasters`).
+  The epoch containing $t_d$ is split there, and no age is ever looked up in
+  a zero-length epoch.
 
 Zero rates are represented internally by the finite log-zero ``LOG_ZERO`` so
 that cumulative log-sums and their gradients stay finite;
@@ -51,6 +57,7 @@ from typing import NamedTuple, Protocol
 import jax
 import jax.numpy as jnp
 
+from bdpinf.models.disasters import Disasters, active_disasters, disaster_arrays
 from bdpinf.models.rate_functions import epoch_index
 from bdpinf.models.validation import is_concrete, normalize_and_validate_inputs
 
@@ -218,10 +225,37 @@ def _shift_left(x: jax.Array, fill: float) -> jax.Array:
 # ---------------------------------------------------------------------------
 
 
+def _with_disaster_epochs(
+    birth_rates: jax.Array,
+    death_rates: jax.Array,
+    times: jax.Array,
+    disasters: Disasters,
+) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array, jax.Array]:
+    r"""Split the epochs at each disaster and add a zero-length epoch after it.
+
+    Returns the expanded birth and death rates and end times, $\ln\theta$ per
+    epoch (zero except in the disaster epochs) and the disaster-epoch mask.
+    Sorting (rather than inserting at host-computed positions) keeps this
+    traceable when the epoch end times are parameters.
+    """
+    d_times, d_log_theta = disaster_arrays(disasters)
+    n, m = times.shape[0], d_times.shape[0]
+    k = epoch_index(times, d_times)  # epoch containing each disaster
+    all_times = jnp.concatenate([times, d_times, d_times])
+    is_disaster = jnp.concatenate([jnp.zeros(n + m), jnp.ones(m)])
+    order = jnp.lexsort((is_disaster, all_times))
+    zeros = jnp.zeros(m, dtype=jnp.float64)
+    births = jnp.concatenate([birth_rates, birth_rates[k], zeros])[order]
+    deaths = jnp.concatenate([death_rates, death_rates[k], zeros])[order]
+    log_theta = jnp.concatenate([jnp.zeros(n + m), d_log_theta])[order]
+    return births, deaths, all_times[order], log_theta, is_disaster[order] > 0
+
+
 def nested_terms(
     birth_rates: jax.Array | float,
     death_rates: jax.Array | float,
     times: jax.Array | float,
+    disasters: Disasters | None = None,
 ) -> NestedTerms:
     r"""Precompute the epoch-wise quantities behind $\mathcal W$.
 
@@ -237,22 +271,38 @@ def nested_terms(
         Non-negative epoch rates, shape ``(n_epochs,)`` float64.
     times : jax.Array | float
         Strictly increasing epoch end times, shape ``(n_epochs,)``.
+    disasters : Disasters | None
+        Disasters before ``times[-1]``, or ``None``.
+        Each becomes a zero-length epoch (see the module docstring), so the
+        returned ``times`` are non-decreasing rather than strictly increasing.
 
     Raises
     ------
     ValueError
         If the inputs have mismatched lengths, negative rates, or times that
-        are not strictly increasing and positive.
+        are not strictly increasing and positive, or a disaster is at or
+        after the last time.
 
     """
     if is_concrete(birth_rates, death_rates, times):
         birth_rates, death_rates, times = normalize_and_validate_inputs(
             birth_rates, death_rates, times
         )
+    birth_rates = jnp.atleast_1d(jnp.asarray(birth_rates, dtype=jnp.float64))
+    death_rates = jnp.atleast_1d(jnp.asarray(death_rates, dtype=jnp.float64))
+    times = jnp.atleast_1d(jnp.asarray(times, dtype=jnp.float64))
+    disasters = active_disasters(disasters, times[-1])
+    log_theta = is_disaster = None
+    if disasters is not None:
+        birth_rates, death_rates, times, log_theta, is_disaster = _with_disaster_epochs(
+            birth_rates, death_rates, times, disasters
+        )
     starts = _shift_right(times, 0.0)
     durations = times - starts
     growth = birth_rates - death_rates
     x = growth * durations
+    if log_theta is not None:
+        x = x + log_theta
     gamma_end = jnp.cumsum(x)
     gamma_before = gamma_end - x
     gamma_total = gamma_end[-1]
@@ -266,6 +316,15 @@ def nested_terms(
     spine_terms = log_mu + (gamma_total - gamma_end) + x + log_kappa
     lam_dur = birth_rates * durations
     mu_dur = death_rates * durations
+    if log_theta is not None and is_disaster is not None:
+        # The atom of mu at t_d: (p/theta) e^{-Gamma(0, t_d^-]} in I and
+        # p e^{Gamma(t_d^+, T]} in L_mu (module docstring); M gains -ln(theta).
+        log_odds = log_or_floor(-jnp.expm1(log_theta)) - log_theta
+        i_terms = jnp.where(is_disaster, log_odds - gamma_before, i_terms)
+        spine_terms = jnp.where(
+            is_disaster, log_odds + x + (gamma_total - gamma_end), spine_terms
+        )
+        mu_dur = mu_dur - log_theta
     if times.shape[0] == 1:  # static: nothing to accumulate over a single epoch
         log_i_cum, log_l_cum = i_terms, l_terms
         log_i_before = jnp.full_like(i_terms, LOG_ZERO)
@@ -436,7 +495,9 @@ class _Pass(NamedTuple):
 def _prepare(terms: NestedTerms, ages: jax.Array) -> _Pass:
     """Validate concrete ``ages`` and gather the epoch row of each ``T - age``."""
     if is_concrete(ages, terms.times):
-        normalize_and_validate_inputs(times=terms.times, ages=ages)  # checks only
+        # Only the range of the ages is checked; the end times may repeat
+        # (a disaster epoch has zero length).
+        normalize_and_validate_inputs(times=terms.times[-1:], ages=ages)
     ages = jnp.asarray(ages, dtype=jnp.float64)
     end = terms.times[-1]
     s = jnp.clip(end - ages, 0.0, end)

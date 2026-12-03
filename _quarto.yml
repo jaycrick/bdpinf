@@ -81,6 +81,10 @@ website:
             file: qmd_scripts/validation/survival_conditioned_simulation/01_simulator_comparison.qmd
           - text: "Subcritical splitting"
             file: qmd_scripts/validation/survival_conditioned_simulation/02_subcritical_splitting.qmd
+      - text: "Validation: Disasters"
+        menu:
+          - text: "Constant rates with disasters"
+            file: qmd_scripts/validation/disasters/01_constant_rate_disasters.qmd
       - text: "Docs"
         menu:
           - text: "Likelihoods"

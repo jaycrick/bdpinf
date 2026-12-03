@@ -35,6 +35,15 @@ For extreme rates (a rate times its segment length in the hundreds or more)
 a single panel of Gauss-Legendre nodes cannot resolve the integrand;
 the exact backend has no such limit, which is one reason piecewise-constant
 rates keep their own path.
+
+Disasters (:mod:`bdpinf.models.disasters`) wrap the death rate in
+:class:`~bdpinf.models.disasters.DeathWithDisasters`, whose integral is $M$
+with the atoms, so every $\Gamma$ and $M$ here includes them;
+each disaster also gets a zero-length segment whose $\mu$-integral is the atom
+$(p_d/\theta_d)\,e^{-\Gamma(0,t_d^-]}$.
+No age is looked up in such a segment, and the spine tail
+$L_\mu(s,T) = e^{\Gamma(0,T]}\int_s^T \mu\,e^{-\Gamma(0,t]}$ picks the atom up
+through the later-segment sum.
 """
 
 import functools
@@ -45,6 +54,12 @@ import jax.numpy as jnp
 import numpy as np
 
 from bdpinf.models import math_nested
+from bdpinf.models.disasters import (
+    DeathWithDisasters,
+    Disasters,
+    active_disasters,
+    disaster_arrays,
+)
 from bdpinf.models.math_nested import (
     LOG_ZERO,
     NestedTerms,
@@ -161,13 +176,40 @@ def _segment_edges(birth: RateFunction, death: RateFunction) -> jax.Array:
     return jnp.concatenate([jnp.zeros(1, dtype=jnp.float64), inner, end[None]])
 
 
+def _segment_edges_with_atoms(
+    birth: RateFunction, death: DeathWithDisasters
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Segment edges with one zero-length segment after each disaster.
+
+    Returns the edges, the mask of the atom segments (shape ``(S,)``) and the
+    log survival of each segment's atom (zero elsewhere).
+    ``death.breakpoints`` already holds each disaster time once; a second copy,
+    sorted after it, closes the zero-length segment.
+    """
+    d_times, d_log_theta = disaster_arrays(death.disasters)
+    inner = jnp.concatenate([birth.breakpoints, death.breakpoints, d_times])
+    n, m = inner.shape[0] - d_times.shape[0], d_times.shape[0]
+    flag = jnp.concatenate([jnp.zeros(n), jnp.ones(m)])
+    log_theta = jnp.concatenate([jnp.zeros(n), d_log_theta])
+    order = jnp.lexsort((flag, inner))
+    end = birth.end_time
+    edges = jnp.concatenate([jnp.zeros(1, dtype=jnp.float64), inner[order], end[None]])
+    # The segment ending at an atom edge is the zero-length atom segment.
+    is_atom = jnp.concatenate([flag[order], jnp.zeros(1)]) > 0
+    return edges, is_atom, jnp.concatenate([log_theta[order], jnp.zeros(1)])
+
+
 # ---------------------------------------------------------------------------
 # Precomputation
 # ---------------------------------------------------------------------------
 
 
 def general_terms(
-    birth: RateFunction, death: RateFunction, *, n_nodes: int = DEFAULT_NODES
+    birth: RateFunction,
+    death: RateFunction,
+    *,
+    n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
 ) -> GeneralTerms:
     r"""Precompute the segment integrals behind $\mathcal W$.
 
@@ -179,12 +221,29 @@ def general_terms(
         Birth and death rates on the same observation window.
     n_nodes : int
         Gauss-Legendre nodes per segment.
+    disasters : Disasters | None
+        Disasters before the end time, or ``None``.
+        The returned ``death`` is then the wrapped
+        :class:`~bdpinf.models.disasters.DeathWithDisasters`.
 
     """
-    edges = _segment_edges(birth, death)
+    disasters = active_disasters(disasters, birth.end_time)
+    if disasters is not None and not isinstance(death, DeathWithDisasters):
+        death = DeathWithDisasters(death, disasters)
+    if isinstance(death, DeathWithDisasters):
+        edges, is_atom, log_theta = _segment_edges_with_atoms(birth, death)
+    else:
+        edges, is_atom, log_theta = _segment_edges(birth, death), None, None
     lo, hi = edges[:-1], edges[1:]
     log_i_seg = _log_integral(death, birth, death, lo, hi, n_nodes=n_nodes)
     log_l_seg = _log_integral(birth, birth, death, lo, hi, n_nodes=n_nodes)
+    if is_atom is not None and log_theta is not None:
+        # The atom of mu at t_d: (p/theta) e^{-Gamma(0, t_d^-]}, with
+        # -Gamma(0, t_d^-] = -Gamma(0, t_d] + ln(theta) (the wrapped integral
+        # includes the atom at t_d), i.e. p e^{-Gamma(0, t_d]}.
+        log_p = log_or_floor(-jnp.expm1(log_theta))
+        atom = log_p + _log_gamma_neg(birth, death, hi)
+        log_i_seg = jnp.where(is_atom, atom, log_i_seg)
     if log_i_seg.shape[0] == 1:  # static: nothing to accumulate
         log_i_total = log_i_seg[0]
         log_l_total = log_l_seg[0]
@@ -236,6 +295,7 @@ def terms_for(
     *,
     n_nodes: int = DEFAULT_NODES,
     method: str = "auto",
+    disasters: Disasters | None = None,
 ) -> AgeTerms:
     """Choose the backend for a pair of rates.
 
@@ -243,7 +303,15 @@ def terms_for(
     :mod:`bdpinf.models.math_nested` when both rates are piecewise constant
     on the same epochs and quadrature otherwise;
     ``method="quadrature"`` forces quadrature (an independent oracle).
+    ``disasters`` (:mod:`bdpinf.models.disasters`) are passed to either backend;
+    a :class:`~bdpinf.models.disasters.DeathWithDisasters` death rate is
+    unwrapped into its base rate and disasters.
     """
+    if isinstance(death, DeathWithDisasters):
+        if disasters is not None and disasters != death.disasters:
+            msg = "disasters given twice, as an argument and in the death rate"
+            raise ValueError(msg)
+        death, disasters = death.base, death.disasters
     if (
         method == "auto"
         and isinstance(birth, PiecewiseConstantRate)
@@ -251,9 +319,9 @@ def terms_for(
         and _same_epochs(birth, death)
     ):
         return math_nested.nested_terms(
-            birth.values, death.values, birth.epoch_end_times
+            birth.values, death.values, birth.epoch_end_times, disasters
         )
-    return general_terms(birth, death, n_nodes=n_nodes)
+    return general_terms(birth, death, n_nodes=n_nodes, disasters=disasters)
 
 
 # ---------------------------------------------------------------------------

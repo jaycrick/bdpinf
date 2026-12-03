@@ -34,6 +34,7 @@ from beartype import beartype
 from jax import scipy as jsp
 from jaxtyping import Array, Bool, Float, jaxtyped
 
+from bdpinf.models.disasters import Disasters
 from bdpinf.models.math_nested import (
     Totals,
     log_extinction_and_survival_pr,
@@ -267,6 +268,7 @@ def calculate_populations_log_pmf(
     times: Float[Array, " epochs"],
     *,
     initial_population: int = 1,
+    disasters: Disasters | None = None,
     _skip_normalization: bool = False,
 ) -> Float[Array, " n"]:
     r"""Per-element log P(Z_T = ns[i]) for piecewise-constant rates.
@@ -286,6 +288,9 @@ def calculate_populations_log_pmf(
         Shape (m,) float64 population counts to evaluate.
     initial_population : int
         Z_0. Default 1.
+    disasters : Disasters | None
+        Disasters before ``times[-1]`` (:mod:`bdpinf.models.disasters`), or
+        ``None``.
 
     Returns
     -------
@@ -298,7 +303,7 @@ def calculate_populations_log_pmf(
             birth_rates, death_rates, times
         )
     return calculate_populations_log_pmf_from_terms(
-        nested_terms(birth_rates, death_rates, times),
+        nested_terms(birth_rates, death_rates, times, disasters),
         ns,
         initial_population=initial_population,
     )
@@ -314,6 +319,7 @@ def population_geometric_parameter(
     death_rates: Float[Array, " epochs"],
     times: Float[Array, " epochs"],
     *,
+    disasters: Disasters | None = None,
     _skip_normalization: bool = False,
 ) -> Float[Array, ""]:
     r"""Geometric parameter $\pi(T) = 1/\mathcal W(T)$ of $Z_T$.
@@ -327,6 +333,9 @@ def population_geometric_parameter(
     ----------
     birth_rates, death_rates, times : jax.Array
         Shape (n_epochs,) float64.
+    disasters : Disasters | None
+        Disasters before ``times[-1]`` (:mod:`bdpinf.models.disasters`), or
+        ``None``.
 
     Returns
     -------
@@ -338,7 +347,9 @@ def population_geometric_parameter(
         birth_rates, death_rates, times = normalize_and_validate_inputs(
             birth_rates, death_rates, times
         )
-    return jnp.exp(-log_nested_w_total(nested_terms(birth_rates, death_rates, times)))
+    return jnp.exp(
+        -log_nested_w_total(nested_terms(birth_rates, death_rates, times, disasters))
+    )
 
 
 def calculate_populations_log_lik_from_terms(
@@ -415,6 +426,7 @@ def calculate_populations_log_lik(
     *,
     initial_population: int = 1,
     condition_on_survival: bool = False,
+    disasters: Disasters | None = None,
     _skip_normalization: bool = False,
 ) -> Float[Array, ""]:
     r"""Log P(Z_T = n) summed over provided counts.
@@ -436,6 +448,9 @@ def calculate_populations_log_lik(
         If True, condition on non-extinction for positive counts:
         $\Pr(Z_T = z \mid Z_T \ge 1) = \pi(1-\pi)^{z-1}$.
         Only defined for ``initial_population == 1``.
+    disasters : Disasters | None
+        Disasters before ``times[-1]`` (:mod:`bdpinf.models.disasters`), or
+        ``None``.
 
     Returns
     -------
@@ -454,7 +469,7 @@ def calculate_populations_log_lik(
             birth_rates, death_rates, times
         )
     return calculate_populations_log_lik_from_terms(
-        nested_terms(birth_rates, death_rates, times),
+        nested_terms(birth_rates, death_rates, times, disasters),
         ns,
         initial_population=initial_population,
         condition_on_survival=condition_on_survival,

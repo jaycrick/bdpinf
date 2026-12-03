@@ -721,6 +721,7 @@ def _objective(
             death,
             condition_on_survival=condition_on_survival,
             n_nodes=n_nodes,
+            disasters=model.disasters,
         )
         return jnp.where(jnp.isfinite(log_lik), -log_lik, _PENALTY)
 
@@ -1614,6 +1615,7 @@ def likelihood_surface(
                     death,
                     condition_on_survival=condition_on_survival,
                     n_nodes=n_nodes,
+                    disasters=result.model.disasters,
                 )
             )
     return LikelihoodSurface(

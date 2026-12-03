@@ -21,6 +21,7 @@ import jax
 import jax.numpy as jnp
 from jaxtyping import Array, Float
 
+from bdpinf.models.disasters import Disasters
 from bdpinf.models.math_nested import log_extinction_and_survival_pr, nested_terms
 
 
@@ -30,6 +31,7 @@ def calculate_extinction_pr(
     times: Float[Array, " epochs"],
     *,
     return_log_prob: bool = False,
+    disasters: Disasters | None = None,
 ) -> jax.Array:
     r"""Extinction probability $P_0(T) = \Pr(Z_T = 0) = I/(1+I)$, or its log.
 
@@ -48,6 +50,9 @@ def calculate_extinction_pr(
         is the observation time $T$.
     return_log_prob : bool
         If True return log P(Z_T = 0). Default False.
+    disasters : Disasters | None
+        Disasters before ``times[-1]`` (:mod:`bdpinf.models.disasters`), or
+        ``None``.
 
     Returns
     -------
@@ -56,6 +61,6 @@ def calculate_extinction_pr(
 
     """
     log_pr, _ = log_extinction_and_survival_pr(
-        nested_terms(birth_rates, death_rates, times)
+        nested_terms(birth_rates, death_rates, times, disasters)
     )
     return log_pr if return_log_prob else jnp.exp(log_pr)

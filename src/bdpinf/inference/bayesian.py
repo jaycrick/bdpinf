@@ -551,6 +551,7 @@ class _LikelihoodModel:
             death,
             condition_on_survival=self.condition_on_survival,
             n_nodes=self.n_nodes,
+            disasters=self.model.disasters,
         )
         safe = jnp.where(jnp.isfinite(log_lik), log_lik, jnp.array(-1e20, jnp.float64))
         numpyro.factor("obs_log_likelihood", safe)

@@ -23,6 +23,7 @@ from bdsurv import RateInput, SplittingConfig, SplittingSimulationResult
 from bdsurv import simulate_contour_given_survival as _contour
 from bdsurv import simulate_survival_splitting as _splitting
 
+from bdpinf.models.disasters import Disasters
 from bdpinf.process import BirthDeathProcess
 
 from .forward import to_bdsurv_rate, tree_to_birth_death_process
@@ -63,12 +64,17 @@ def simulate_contour_given_survival(
     death_rate: RateInput,
     terminal_time: float | None = None,
     random_seed: int | None = None,
+    *,
+    disasters: Disasters | None = None,
 ) -> BirthDeathProcess:
     """Simulate a birth-death process conditioned on survival to the end.
 
     Wraps ``bdsurv.simulate_contour_given_survival``, an exact contour-process
     reconstruction;
     see its docstring for the algorithm and the parameters.
+    With ``disasters`` (:mod:`bdpinf.models.disasters`) a lifespan passing a
+    disaster time ends there with its probability; the process stores them.
+    The splitting simulator does not take disasters.
 
     Returns
     -------
@@ -82,7 +88,9 @@ def simulate_contour_given_survival(
             to_bdsurv_rate(death_rate),
             terminal_time,
             random_seed,
-        )
+            disasters=disasters,
+        ),
+        disasters,
     )
 
 
