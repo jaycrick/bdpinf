@@ -95,11 +95,11 @@ uv run quarto render
   synthetic data with known ground-truth parameters
 - Exact-event (`simulate_birth_death`, constant or linear rates) and lifespan-at-birth
   simulators, plus survival-conditioned simulation (`simulate_contour_given_survival`,
-  `simulate_survival_splitting`), delegated to `bdsurv` 0.10
+  `simulate_survival_splitting`), delegated to `bdsurv` 0.10.1
   and returned as `BirthDeathProcess`
 - Known disasters (`models.disasters.Disasters`: at fixed times each individual
   alive dies with a given probability) in the exact likelihood, the fitters and
-  the exact-event, lifespan and contour simulators
+  every simulator (exact-event, lifespan, contour, splitting and era conditioning)
 - A shared Altair chart theme and export chokepoint (`visualization.save_chart`)
 
 ## Date-range uncertainty

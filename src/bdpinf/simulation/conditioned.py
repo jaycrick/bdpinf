@@ -74,7 +74,6 @@ def simulate_contour_given_survival(
     see its docstring for the algorithm and the parameters.
     With ``disasters`` (:mod:`bdpinf.models.disasters`) a lifespan passing a
     disaster time ends there with its probability; the process stores them.
-    The splitting simulator does not take disasters.
 
     Returns
     -------
@@ -100,6 +99,9 @@ def simulate_survival_splitting(config: SplittingConfig) -> SplittingSimulationR
     Wraps ``bdsurv.simulate_survival_splitting``;
     see its docstring and ``bdsurv.SplittingConfig`` for the algorithm and the
     (keyword-only) configuration.
+    With ``config.disasters`` each particle is stopped at every disaster time
+    for a binomial kill, every disaster time is a level, and each process
+    stores the disasters.
 
     Returns
     -------
@@ -115,7 +117,7 @@ def simulate_survival_splitting(config: SplittingConfig) -> SplittingSimulationR
             particle_id=trajectory.particle_id,
             times=trajectory.times,
             populations=trajectory.populations,
-            process=tree_to_birth_death_process(trajectory.process),
+            process=tree_to_birth_death_process(trajectory.process, config.disasters),
         )
         for trajectory in result.conditioned_trajectories
     ]

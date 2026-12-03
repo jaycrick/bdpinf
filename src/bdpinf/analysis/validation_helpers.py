@@ -15,6 +15,7 @@ from bdpinf.inference import (
     FitResult,
     fit,
 )
+from bdpinf.models.disasters import Disasters
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,9 @@ class FitModelConfig:
         Fixed parameters and equality groups.
     model : BirthDeathModel | None
         Family to fit; defaults to piecewise-constant rates on ``times``.
+    disasters : Disasters | None
+        Known disasters (:mod:`bdpinf.models.disasters`), added to the model
+        with :meth:`~bdpinf.inference.BirthDeathModel.with_disasters`.
 
     """
 
@@ -69,6 +73,7 @@ class FitModelConfig:
     max_iter: int = 200
     constraints: Constraints | None = None
     model: BirthDeathModel | None = None
+    disasters: Disasters | None = None
 
 
 def fit_single_model(
@@ -87,6 +92,8 @@ def fit_single_model(
 
     epoch_end_times = np.atleast_1d(np.asarray(config.times, dtype=np.float64))
     model = config.model or BirthDeathModel.piecewise_constant(epoch_end_times)
+    if config.disasters is not None:
+        model = model.with_disasters(config.disasters)
 
     init: dict[str, float] | None = None
     if config.initial_birth_rates is not None or config.initial_death_rates is not None:

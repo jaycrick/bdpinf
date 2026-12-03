@@ -84,7 +84,7 @@ class TestSubject:
 ## Architecture
 
 **bdpinf** is a library for linear birth-death (branching) processes: exact likelihoods, MLE and Bayesian inference, simulation and plotting.
-It has no domain-specific content; the New Testament manuscript application lives in the separate `nt-manuscripts` repo, and rare-event simulation methodology in `bdsurv` (a runtime dependency, installed from its public GitHub repository and pinned to release tag `v0.10.0`, used by `simulation/forward.py` and `simulation/conditioned.py`).
+It has no domain-specific content; the New Testament manuscript application lives in the separate `nt-manuscripts` repo, and rare-event simulation methodology in `bdsurv` (a runtime dependency, installed from its public GitHub repository and pinned to release tag `v0.10.1`, used by `simulation/forward.py` and `simulation/conditioned.py`).
 Public names, signatures and docstrings are in the generated API reference (`great-docs.yml` defines its structure), so this section only records the layering and the ideas that are not obvious from the code.
 
 ### Layers
@@ -104,8 +104,8 @@ Imports may only point at the same or a lower layer; `tests/test_layering.py` en
 
 ### Ideas worth knowing
 
-- **Nested integral $\mathcal W$.** $\mathcal W(b)=1/\pi(b)$ obeys $\mathcal W'=\gamma\mathcal W+\mu$, so for piecewise-constant rates it has an exact epoch-wise recursion (the "restart principle").
-  Age and population likelihoods follow from it in $O(K+n\log K)$, in log space, with no sum over genealogy orderings and no division by $\lambda-\mu$ (the critical case is exact).
+- **Nested integral $\mathcal W$.** $\mathcal W(b) = 1/\pi(b)$ obeys $\mathcal W' = \gamma\mathcal W + \mu$, so for piecewise-constant rates it has an exact epoch-wise recursion (the "restart principle").
+  Age and population likelihoods follow from it in $O(K + n\log K)$, in log space, with no sum over genealogy orderings and no division by $\lambda - \mu$ (the critical case is exact).
   `math_nested` is the piecewise-constant array API (`nested_terms(birth, death, times)` then `non_spine_log_density` / `spine_log_density`).
   `math_general` is the general-rate counterpart for any `RateFunction` (piecewise constant, linear, exponential or quadratic, or sinusoidal; `breakpoints` are the interior times at which quadrature is split): `general_terms(birth, death)` does the segment quadrature once (Gauss-Legendre between breakpoints, accumulated with `cumlogsumexp`), after which each age needs two short partial-segment quadratures; `terms_for(birth, death)` picks the exact `math_nested` backend for piecewise-constant rates on shared epochs and quadrature otherwise, and its density functions accept either kind of terms.
   `math_age_densities` keeps the public `*_general` names and the CDFs on top of it.
@@ -124,19 +124,20 @@ Imports may only point at the same or a lower layer; `tests/test_layering.py` en
 - **Spline rates.** `SplineModel` (`quadratic`, `cubic_natural`, `cubic_clamped`, `pchip`, `cubic_hermite`) puts the rate values at the knots (log) and scaled slopes (natural value = slope $\times T$, identity) in the parameter vector, built into `PiecewiseQuadraticRate` / `PiecewiseCubicRate` and evaluated by the quadrature backend.
   Splines can dip below zero between knots, so `log_likelihood_rates` is the one guard (`-inf` when a rate's duck-typed `min_values()` is negative; the fitters turn that into the finite penalty and Newton steps are rejected).
   `BirthDeathModel.n_free(constraints)` is the single source of truth for $p$ in AIC/BIC (see `docs/spline_rates.qmd`).
-  Optima often sit on that wall (end slope $w'(T^-)\le 0$ under a fixed zero at $T$, or an interior tangency), where plain Newton cannot converge, so `fit` adds a constrained post-step (`inference.constrained`: `nonneg_margins` rows, SLSQP, KKT Newton polish, `verify_kkt`) for rates exposing `nonneg_margins`, reporting `at_guard`, `kkt_residual` and `constrained_optimum`; `fit_knots` runs it only in its final and joint fits.
-- **Logistic rates.** `LogisticRate(L, k, c, end_time=T, floor=f)` is the rate $f+L\sigma(k(t-c))$ with $k$ of either sign (defective for $k<0$, $f=0$), with the exact `integral` as a stable softplus difference and the midpoint as its `breakpoint`; the floor is a keyword (`LogisticRate.with_floor`) rather than a general sum of rates.
+  Optima often sit on that wall (end slope $w'(T^-) \le 0$ under a fixed zero at $T$, or an interior tangency), where plain Newton cannot converge, so `fit` adds a constrained post-step (`inference.constrained`: `nonneg_margins` rows, SLSQP, KKT Newton polish, `verify_kkt`) for rates exposing `nonneg_margins`, reporting `at_guard`, `kkt_residual` and `constrained_optimum`; `fit_knots` runs it only in its final and joint fits.
+- **Logistic rates.** `LogisticRate(L, k, c, end_time=T, floor=f)` is the rate $f + L\sigma(k(t - c))$ with $k$ of either sign (defective for $k < 0$, $f = 0$), with the exact `integral` as a stable softplus difference and the midpoint as its `breakpoint`; the floor is a keyword (`LogisticRate.with_floor`) rather than a general sum of rates.
   `to_bdsurv_rate` maps it to `bdsurv.LogisticHazard` (`SumHazard.with_floor` when floored); hazards have no end time, so pass `terminal_time` to the simulators.
-- **Disasters.** `models.disasters.Disasters` (the `bdsurv` type) are known times at which each individual alive dies with probability $p_d$; for one lineage an atom $-\ln(1-p_d)$ in $M$, i.e. $\mathcal W(t_d^+) = (1-p_d)\mathcal W(t_d^-) + p_d$.
+- **Disasters.** `models.disasters.Disasters` (the `bdsurv` type) are known times at which each individual alive dies with probability $p_d$; for one lineage an atom $-\ln(1 - p_d)$ in $M$, i.e. $\mathcal W(t_d^+) = (1 - p_d)\mathcal W(t_d^-) + p_d$.
   Where $\mu$ is an integrand weight the atom adds $(p_d/\theta_d)e^{-\Gamma(0,t_d^-]}$ to $I$ (not $m_d$ times the integrand); `nested_terms` inserts a zero-length epoch per disaster (sorted, so traced knots work), `general_terms` wraps the death rate in `DeathWithDisasters` plus an atom segment, and `terms_for` unwraps a wrapped death.
-  Models carry them via `BirthDeathModel.with_disasters`; the simulators take `disasters=`, but bdsurv's splitting and era conditioning do not, and the Gillespie kernel must kill binomially at $t_d$ (not an atom in the total hazard).
+  Models carry them via `BirthDeathModel.with_disasters`; every simulator takes `disasters=` (`SplittingConfig.disasters` for splitting), and the Gillespie kernel must kill binomially at $t_d$ (not an atom in the total hazard).
+  Splitting puts a level at each $t_d$ and judges an interval ending there by $\Pr(t_d^-)$, since the drop cannot be split; reversed contour pieces stay exact (the path-density change telescopes to the end levels), and the contour spine weights given ages are $I$ with atoms, i.e. the spine/non-spine density ratio.
 - **Plots.** Reusable, tested builders live in `visualization`; one-off diagnostic charts are built inline in notebooks with `alt.Chart(...)`, the shared `PTOLQUAL` palette and `save_chart`/`display_svg`.
 
 ## Design rules
 
 1. **JAX everywhere**: rates and ages are float64 `jax.Array`s so `jax.grad`/`jax.jit` work and precision holds; `jax.config.update("jax_enable_x64", True)` runs at package import.
 2. **Pure math functions, not methods**: the `models.math_*` modules hold free functions with no class state, so the maths stays testable and composable without `BirthDeathProcess`.
-3. **Names follow the paper**: $\Gamma,\Lambda,M$ for the rate integrals, $I(T)$ (the *extinction odds*, $P_0/(1-P_0)$), $A$ non-spine age, $A^*$ spine age, $T$ observation time.
+3. **Names follow the paper**: $\Gamma,\Lambda,M$ for the rate integrals, $I(T)$ (the *extinction odds*, $P_0/(1 - P_0)$), $A$ non-spine age, $A^*$ spine age, $T$ observation time.
 
 ## Known challenges
 

@@ -234,6 +234,7 @@ class BirthDeathProcess:
         initial_population: int = 1,
         birth_rates: NumericInput | None = None,
         death_rates: NumericInput | None = None,
+        disasters: Disasters | None = None,
     ) -> BirthDeathProcess:
         """Build a process from sampled spine and non-spine individual ages."""
         epoch_end_times_arr = ensure_1d_tensor(epoch_end_times)
@@ -250,6 +251,7 @@ class BirthDeathProcess:
             death_rates=death_rates,
             spine_ages=spine_ages,
             non_spine_ages=non_spine_ages,
+            disasters=disasters,
         )
 
     @property
