@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
+### Added
+
+- `models.math_general` / `models.math_nested`: `non_spine_log_density_and_spine_ratio` returns the non-spine log density and the closed-form log ratio $f^*/f = (\mathcal W(T) - 1)(I(T) - I(T - a))/(1 + I(T - a))$ in one pass.
+- `models.math_general`: `log_cdf_kernels` returns the non-spine and spine cumulative functions of the range masses from one partial integral per point (using $G/E + H/E = 1 + I(T)$).
+
+### Changed
+
+- `models.math_age_masses`: `cdf_log_masses` (range masses under non piecewise-constant rates, so `AgeData.from_ranges` / `from_year_ranges` fits with spline or linear rates) uses `log_cdf_kernels`, halving the quadrature per range edge.
+- `inference`: the unknown-spine likelihood uses the closed-form spine ratio instead of subtracting the two log densities.
+  The ratio is finite where the birth rate is zero (it was NaN), and several ages at `T` with no spine get the continuous limit rather than the spine atom.
+
 ## [0.10.2] - 2026-12-03
 
 ### Fixed

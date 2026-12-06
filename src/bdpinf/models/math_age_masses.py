@@ -25,8 +25,7 @@ from bdpinf.models.math_general import (
     AgeTerms,
     GeneralTerms,
     gauss_legendre,
-    log_non_spine_cdf_kernel,
-    log_spine_cdf_kernel,
+    log_cdf_kernels,
     non_spine_log_density,
     spine_log_atom,
     spine_log_density,
@@ -193,21 +192,18 @@ def cdf_log_masses(
     Equal to :func:`quadrature_log_masses` but needs one short partial-segment
     integral per endpoint instead of a density quadrature over every piece of
     every range, which makes the likelihood and its derivatives far cheaper.
+    Both cumulative functions share that integral
+    (:func:`~bdpinf.models.math_general.log_cdf_kernels`).
     """
     end = terms.edges[-1]
     s_big = jnp.clip(end - lo, 0.0, end)
     s_small = jnp.clip(end - hi, 0.0, end)
     never = jnp.zeros_like(lo, dtype=bool)
+    log_g, log_h = log_cdf_kernels(terms, jnp.stack([s_big, s_small]))
     non_spine = _log_diff(
-        log_non_spine_cdf_kernel(terms, s_big),
-        log_non_spine_cdf_kernel(terms, s_small),
-        lower_is_zero=never,
+        log_g[0], log_g[1], lower_is_zero=never
     ) - math_nested.log_nested_w_minus_one(terms)
-    spine = _log_diff(
-        log_spine_cdf_kernel(terms, s_big),
-        log_spine_cdf_kernel(terms, s_small),
-        lower_is_zero=hi >= end,
-    )
+    spine = _log_diff(log_h[0], log_h[1], lower_is_zero=hi >= end)
     return non_spine, spine
 
 

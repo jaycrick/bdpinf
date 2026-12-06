@@ -74,8 +74,10 @@ __all__ = [
     "GeneralTerms",
     "age_log_densities",
     "general_terms",
+    "log_cdf_kernels",
     "log_nested_w",
     "non_spine_log_density",
+    "non_spine_log_density_and_spine_ratio",
     "spine_log_atom",
     "spine_log_density",
     "terms_for",
@@ -106,6 +108,11 @@ class GeneralTerms(NamedTuple):
     log_i_after: jax.Array  # (S,) log of the mu-integral over later segments
     log_l_before: jax.Array  # (S,) log of the lambda-integral over earlier segments
 
+
+_LOG_TWO = float(np.log(2.0))
+_LOG_EIGHT = float(np.log(8.0))
+_DECIDE_NODES = 4
+"""Gauss-Legendre nodes of the estimate that picks the integral to evaluate."""
 
 AgeTerms = NestedTerms | GeneralTerms
 """Either kind of precomputed terms; the functions below dispatch on the type."""
@@ -377,16 +384,20 @@ def _death_after(terms: GeneralTerms, s: jax.Array) -> jax.Array:
     return terms.death.integral(s, terms.edges[-1]) - _log_theta_at(terms.death, s)
 
 
+def _log_i_at(terms: GeneralTerms, s: jax.Array, k: jax.Array) -> jax.Array:
+    r"""$\ln I(s)$ for ``s`` inside segment ``k``."""
+    birth, death = terms.birth, terms.death
+    part = _log_integral(death, birth, death, terms.edges[k], s, n_nodes=terms.n_nodes)
+    return jnp.logaddexp(terms.log_i_before[k], part)
+
+
 def _log_w_at(terms: GeneralTerms, s: jax.Array, k: jax.Array) -> jax.Array:
     r"""$\ln\mathcal W(s)$ for ``s`` inside segment ``k``.
 
     Formula and symbols: see the module docstring.
 
     """
-    birth, death = terms.birth, terms.death
-    part = _log_integral(death, birth, death, terms.edges[k], s, n_nodes=terms.n_nodes)
-    log_i_s = jnp.logaddexp(terms.log_i_before[k], part)
-    return _gamma_before(terms, s) + jnp.logaddexp(0.0, log_i_s)
+    return _gamma_before(terms, s) + jnp.logaddexp(0.0, _log_i_at(terms, s, k))
 
 
 def log_non_spine_cdf_kernel(terms: GeneralTerms, s: jax.Array) -> jax.Array:
@@ -431,6 +442,78 @@ def log_spine_cdf_kernel(terms: GeneralTerms, s: jax.Array) -> jax.Array:
     )
 
 
+def _log_minus(big: jax.Array, small: jax.Array) -> jax.Array:
+    """``ln(e^big - e^small)``, ``-inf`` where ``small >= big`` (safe gradient)."""
+    delta = small - big
+    below = delta < 0.0
+    safe = jnp.where(below, delta, -1.0)
+    return jnp.where(below, big + jnp.log(-jnp.expm1(safe)), -jnp.inf)
+
+
+def log_cdf_kernels(terms: GeneralTerms, s: jax.Array) -> tuple[jax.Array, jax.Array]:
+    r"""$(\ln G(s), \ln H(s))$ from one partial integral per point.
+
+    Formula and symbols: see the docstring of :mod:`bdpinf.models.math_age_masses`.
+
+    The same values as :func:`log_non_spine_cdf_kernel` and
+    :func:`log_spine_cdf_kernel`, which need a $\lambda$-integral and a
+    $\mu$-integral each.
+    With $E = e^{-\Lambda(s,T] + \Gamma(0,T]}$ and $u = e^{-\Gamma(0,s]}$,
+    $G(s) = E\,L(s)$ and $H(s) = E\,(I(T) - I(s) + u)$, and
+    $L(s) = I(s) + 1 - u$ (because
+    $\int_0^s (\lambda - \mu) e^{-\Gamma(0,t]} dt = 1 - u$, disaster atoms
+    included), so
+    $G(s)/E + H(s)/E = S = 1 + I(T)$ for every $s$.
+    The smaller of the two is integrated (the $\lambda$-integral $L(s)$, or the
+    $\mu$-tail $I(T) - I(s)$ plus $u$) and the other is $S$ minus it, at least
+    $S/2$, so the subtraction loses at most a factor 2 in relative accuracy.
+    The choice uses exact lower bounds on the derived quantity,
+    $H/E \ge \max(u, S - L(e_{k+1}))$ and $L \ge \max(1 - u, L(e_k))$ for $s$ in
+    segment $[e_k, e_{k+1}]$, and takes the larger; only if both are below $S/8$
+    (possible only when $I(T) > 1$) does a 4-node estimate of $L(s)$ decide.
+    """
+    birth, death = terms.birth, terms.death
+    end = terms.edges[-1]
+    k = _segment_of(terms, s)
+    gam = _gamma_before(terms, s)
+    log_s_total = jnp.logaddexp(0.0, terms.log_i_total)
+    log_half = log_s_total - _LOG_TWO
+    log_l_edges = jnp.concatenate([terms.log_l_before, terms.log_l_total[None]])
+    head_lo, head_hi = terms.edges[k], terms.edges[k + 1]
+    # Exact lower bounds on the quantity each choice derives by subtraction:
+    # head derives H/E >= max(u, S - L(edge after s)),
+    # tail derives L >= max(1 - u, L(edge before s)).
+    log_one_minus_u = _log_minus(jnp.zeros_like(gam), -gam)
+    bound_head = jnp.maximum(-gam, _log_minus(log_s_total, log_l_edges[k + 1]))
+    bound_tail = jnp.maximum(log_one_minus_u, terms.log_l_before[k])
+    clear = jnp.maximum(bound_head, bound_tail) >= log_s_total - _LOG_EIGHT
+    estimate = jnp.logaddexp(
+        terms.log_l_before[k],
+        _log_integral(birth, birth, death, head_lo, s, n_nodes=_DECIDE_NODES),
+    )
+    use_head = jax.lax.stop_gradient(
+        jnp.where(clear, bound_head >= bound_tail, estimate <= log_half)
+    )
+
+    def weight(x: jax.Array) -> jax.Array:
+        return jnp.where(use_head[..., None], birth(x), death(x))
+
+    lo = jnp.where(use_head, head_lo, s)
+    hi = jnp.where(use_head, s, head_hi)
+    part = _log_integral(weight, birth, death, lo, hi, n_nodes=terms.n_nodes)  # pyright: ignore[reportArgumentType]
+    rest = jnp.where(use_head, terms.log_l_before[k], terms.log_i_after[k])
+    log_found = jnp.logaddexp(rest, part)
+    # Head: L(s) found, H/E = S - L.  Tail: I(T) - I(s) found, H/E = tail + u.
+    log_h_over_e_tail = jnp.logaddexp(log_found, -gam)
+    log_l = jnp.where(use_head, log_found, _log_minus(log_s_total, log_h_over_e_tail))
+    log_h_over_e = jnp.where(
+        use_head, _log_minus(log_s_total, log_found), log_h_over_e_tail
+    )
+    log_g = gam + log_l - _death_after(terms, s)
+    log_h = -birth.integral(s, end) + terms.gamma_total + log_h_over_e
+    return log_g, log_h
+
+
 def log_nested_w(terms: AgeTerms, b: jax.Array) -> jax.Array:
     r"""Return $\ln\mathcal W(b)$ at times ``b`` (clipped to ``[0, T]``).
 
@@ -471,14 +554,19 @@ def _non_spine(terms: GeneralTerms, p: _Pass) -> jax.Array:
 
 
 # Formula and symbols: see the module docstring.
-def _spine(terms: GeneralTerms, p: _Pass, *, atom_at_boundary: bool) -> jax.Array:
-    birth, death, end = terms.birth, terms.death, terms.edges[-1]
+def _log_tail_i(terms: GeneralTerms, p: _Pass) -> jax.Array:
+    r"""$\ln(I(T) - I(s)) = \ln L_\mu(s, T) - \Gamma(0, T]$, subtraction-free."""
+    birth, death = terms.birth, terms.death
     part = _log_integral(
         death, birth, death, p.s, terms.edges[p.k + 1], n_nodes=terms.n_nodes
     )
-    log_l_mu = restore_neg_inf(
-        terms.gamma_total + jnp.logaddexp(part, terms.log_i_after[p.k])
-    )
+    return jnp.logaddexp(part, terms.log_i_after[p.k])
+
+
+# Formula and symbols: see the module docstring.
+def _spine(terms: GeneralTerms, p: _Pass, *, atom_at_boundary: bool) -> jax.Array:
+    birth, end = terms.birth, terms.edges[-1]
+    log_l_mu = restore_neg_inf(terms.gamma_total + _log_tail_i(terms, p))
     continuous = p.log_birth - birth.integral(p.s, end) + log_l_mu
     if atom_at_boundary:
         return jnp.where(p.ages >= end, spine_log_atom(terms), continuous)
@@ -525,3 +613,28 @@ def age_log_densities(
         )
     p = _prepare(terms, ages)
     return _non_spine(terms, p), _spine(terms, p, atom_at_boundary=atom_at_boundary)
+
+
+def non_spine_log_density_and_spine_ratio(
+    terms: AgeTerms, ages: jax.Array
+) -> tuple[jax.Array, jax.Array]:
+    r"""Return $\ln f(a)$ and $\ln(f^*(a)/f(a))$ sharing one pass.
+
+    With $s = T - a$ the birth rate and the exponentials cancel in the ratio:
+    $f^*(a)/f(a) = (\mathcal W(T) - 1)\,(I(T) - I(s)) / (1 + I(s))$,
+    the spine weight of ``bdsurv`` times the age-independent $\mathcal W(T) - 1$
+    (section "Unknown Spine (Default Inference Path)" of ``docs/likelihoods.qmd``).
+    The atom $\Pr(A^*=T)$ is not used: one age at ``T`` makes the spine
+    known (:func:`bdpinf.inference.likelihood.resolve_spine_ages`), so ages at
+    ``T`` get the continuous limit $(\mathcal W(T) - 1)\,I(T)$.
+    """
+    if isinstance(terms, NestedTerms):
+        return math_nested.non_spine_log_density_and_spine_ratio(terms, ages)
+    p = _prepare(terms, ages)
+    log_norm = math_nested.log_nested_w_minus_one(terms)
+    softplus_i_s = jnp.logaddexp(0.0, _log_i_at(terms, p.s, p.k))
+    log_f = p.log_birth + _gamma_before(terms, p.s) + softplus_i_s
+    log_f = log_f - _death_after(terms, p.s) - log_norm
+    log_f = jnp.where(log_norm < 0.5 * LOG_ZERO, -jnp.inf, log_f)
+    log_ratio = log_norm + restore_neg_inf(_log_tail_i(terms, p)) - softplus_i_s
+    return log_f, log_ratio
