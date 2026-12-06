@@ -73,6 +73,7 @@ __all__ = [
     "log_nested_w_total",
     "nested_terms",
     "non_spine_log_density",
+    "non_spine_log_density_and_spine_ratio",
     "restore_neg_inf",
     "spine_log_atom",
     "spine_log_density",
@@ -400,9 +401,14 @@ def _log_w_from_row(row: EpochRow, u: jax.Array, *, single_epoch: bool) -> jax.A
     of ``docs/likelihoods.qmd``.
 
     """
-    partial = row.log_death - row.gamma_before + log_kappa_minus(row.growth, u)
-    log_i_b = partial if single_epoch else jnp.logaddexp(row.log_i_before, partial)
+    log_i_b = _log_i_from_row(row, u, single_epoch=single_epoch)
     return row.gamma_before + row.growth * u + jnp.logaddexp(0.0, log_i_b)
+
+
+def _log_i_from_row(row: EpochRow, u: jax.Array, *, single_epoch: bool) -> jax.Array:
+    """``log I`` at ``start + u`` inside the epoch described by ``row``."""
+    partial = row.log_death - row.gamma_before + log_kappa_minus(row.growth, u)
+    return partial if single_epoch else jnp.logaddexp(row.log_i_before, partial)
 
 
 def log_nested_w(terms: NestedTerms, b: jax.Array) -> jax.Array:
@@ -521,7 +527,8 @@ def _non_spine(terms: NestedTerms, p: _Pass) -> jax.Array:
 
 # Formula: see the section "General rates and the nested integral $\mathcal W$"
 # of ``docs/likelihoods.qmd``.
-def _spine(terms: NestedTerms, p: _Pass, *, atom_at_boundary: bool) -> jax.Array:
+def _log_l_mu(terms: NestedTerms, p: _Pass) -> jax.Array:
+    r"""$\ln L_\mu(s, T)$ at each birth time $s = T - a$ of the pass."""
     row, rem = p.row, p.rem
     partial = (
         row.log_death
@@ -529,9 +536,16 @@ def _spine(terms: NestedTerms, p: _Pass, *, atom_at_boundary: bool) -> jax.Array
         + row.growth * rem
         + log_kappa_minus(row.growth, rem)
     )
-    log_l_mu = restore_neg_inf(
+    return restore_neg_inf(
         partial if p.single else jnp.logaddexp(partial, row.log_spine_after)
     )
+
+
+# Formula: see the section "General rates and the nested integral $\mathcal W$"
+# of ``docs/likelihoods.qmd``.
+def _spine(terms: NestedTerms, p: _Pass, *, atom_at_boundary: bool) -> jax.Array:
+    row, rem = p.row, p.rem
+    log_l_mu = _log_l_mu(terms, p)
     continuous = row.log_birth - (row.birth * rem + row.lam_after) + log_l_mu
     if atom_at_boundary:
         return jnp.where(p.ages >= p.end, spine_log_atom(terms), continuous)
@@ -573,3 +587,33 @@ def age_log_densities(
     """
     p = _prepare(terms, ages)
     return _non_spine(terms, p), _spine(terms, p, atom_at_boundary=atom_at_boundary)
+
+
+def non_spine_log_density_and_spine_ratio(
+    terms: NestedTerms, ages: jax.Array
+) -> tuple[jax.Array, jax.Array]:
+    r"""Return $\ln f(a)$ and $\ln(f^*(a)/f(a))$ sharing one pass.
+
+    Formula: see the section "Unknown Spine (Default Inference Path)"
+    of ``docs/likelihoods.qmd``.
+
+    With $s = T - a$ the ratio is
+    $(\mathcal W(T) - 1)\,(I(T) - I(s)) / (1 + I(s))$,
+    evaluated subtraction-free as $I(T) - I(s) = e^{-\Gamma(0,T]} L_\mu(s, T)$.
+    The atom $\Pr(A^*=T)$ is not used: one age at ``T`` makes the spine
+    known, so ages at ``T`` get the continuous limit $(\mathcal W(T) - 1)\,I(T)$.
+    """
+    p = _prepare(terms, ages)
+    return _non_spine_and_ratio(terms, p)
+
+
+def _non_spine_and_ratio(terms: NestedTerms, p: _Pass) -> tuple[jax.Array, jax.Array]:
+    row = p.row
+    log_norm = log_nested_w_minus_one(terms)
+    log_i_s = _log_i_from_row(row, p.u, single_epoch=p.single)
+    softplus_i_s = jnp.logaddexp(0.0, log_i_s)
+    log_w_s = row.gamma_before + row.growth * p.u + softplus_i_s
+    log_f = row.log_birth + log_w_s - (row.death * p.rem + row.mu_after) - log_norm
+    log_f = jnp.where(log_norm < 0.5 * LOG_ZERO, -jnp.inf, log_f)
+    log_ratio = log_norm + _log_l_mu(terms, p) - terms.gamma_total - softplus_i_s
+    return log_f, log_ratio

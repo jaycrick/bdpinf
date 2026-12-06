@@ -317,7 +317,7 @@ class TestRobustness:
         result = fit(data, model, constraints=d15, compute_covariance=False)
         assert result.converged
         assert result.log_likelihood > plain.log_likelihood + 10.0
-        assert result.log_likelihood == pytest.approx(-1287.4848, abs=1e-3)
+        assert result.log_likelihood == pytest.approx(-1287.4672, abs=1e-3)
 
     @pytest.mark.parametrize("kind", ["pchip", "cubic_natural"])
     def test_interior_d15_fit_is_not_at_guard(self, kind: SplineKind) -> None:

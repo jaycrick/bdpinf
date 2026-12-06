@@ -211,6 +211,24 @@ $$
 The spine mass has an analogous closed form, and the range containing $T$ takes the founder's atom $\Pr(A^*=T)$.
 Other rates use cumulative-function masses (`cdf_log_masses`),
 and `range_log_masses(..., quadrature=True)` integrates the densities numerically as a cross-check.
+
+The two cumulative functions share one integral per range edge.
+With $u = e^{-\Gamma(0,s]}$ and $E(s) = e^{-\Lambda(s,T] + \Gamma(0,T]}$,
+
+$$
+  G(s) = E(s)\,L(s), \qquad H(s) = E(s)\,\big(I(T) - I(s) + u\big),
+$$
+
+where $H$ is the spine's cumulative function.
+Since $\int_0^s (\lambda - \mu)\,e^{-\Gamma(0,t]}\,dt = 1 - u$ (disaster atoms included),
+$L(s) = I(s) + 1 - u$,
+and so $G(s)/E(s) + H(s)/E(s) = 1 + I(T)$ for every $s$.
+`log_cdf_kernels` integrates whichever of the two is smaller
+(the $\lambda$-integral $L(s)$, or the $\mu$-tail $I(T) - I(s)$)
+and takes the other as $1 + I(T)$ minus it, which is at least half of $1 + I(T)$,
+so the subtraction loses at most a factor of two in relative accuracy.
+Exact lower bounds pick the smaller one;
+a 4-node estimate decides only when both bounds are below $(1 + I(T))/8$.
 Averaging over a range makes the likelihood continuous in an epoch boundary (a knot),
 where the exact-age likelihood jumps when the knot crosses an observed $T - a$.
 
@@ -366,6 +384,25 @@ Define
 $$
   a_k = \log g(x_k;\theta) - \log f(x_k;\theta).
 $$
+
+The ratio has a closed form.
+With $s_k = T - x_k$ the birth rate $\lambda(s_k)$ and the exponentials of $\Lambda$, $M$ and $\Gamma$ cancel, leaving
+
+$$
+  \frac{g(x_k)}{f(x_k)} = (\mathcal W(T) - 1)\,\frac{I(T) - I(s_k)}{1 + I(s_k)},
+$$
+
+so each age enters only through $I(s_k)$,
+and the factor $\mathcal W(T) - 1$ is the same for every age.
+The second factor is the spine weight used by `bdsurv` to pick the spine given the ages.
+`non_spine_log_density_and_spine_ratio` returns $\log f$ and $a_k$ from one pass,
+with $I(T) - I(s) = e^{-\Gamma(0,T]} L_\mu(s, T)$ evaluated without subtraction.
+The ratio stays finite where $\lambda(s_k) = 0$,
+where $\log g - \log f$ would be $-\infty + \infty$.
+The spine atom at $x_k = T$ is not used:
+one age at $T$ makes the spine known (`resolve_spine_ages`),
+so an age at $T$ only reaches this path when there are several,
+and it gets the continuous limit $(\mathcal W(T) - 1)\,I(T)$.
 
 Then compute the summation term with a stable log-sum-exp transform:
 

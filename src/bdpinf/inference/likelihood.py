@@ -20,6 +20,7 @@ from bdpinf.models.math_general import (
     AgeTerms,
     age_log_densities,
     non_spine_log_density,
+    non_spine_log_density_and_spine_ratio,
     spine_log_density,
     terms_for,
 )
@@ -965,9 +966,10 @@ def _log_likelihood_core(
     if use_unknown_spine_marginal and n_non_spine > 0:
         # Unknown-spine marginal (paper: P(Z_T) * sum_j f*(a_j) prod_{i!=j} f(a_i),
         # up to the 1/n for the uniformly chosen spine): every age is a spine
-        # candidate; both densities come from one shared pass.
-        log_f, log_f_spine = age_log_densities(terms, non_spine_ages)
-        a = log_f_spine - log_f
+        # candidate.  The ratio f*/f = (W(T) - 1)(I(T) - I(s)) / (1 + I(s)),
+        # s = T - a, comes from the same pass as f (birth rate and exponentials
+        # cancel; the bdsurv spine weight times W(T) - 1).
+        log_f, a = non_spine_log_density_and_spine_ratio(terms, non_spine_ages)
         if valid is not None:
             a = jnp.where(valid, a, -jnp.inf)
         a_max = jax.lax.stop_gradient(jnp.max(a))
