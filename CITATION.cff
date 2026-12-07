@@ -3,7 +3,7 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "bdpinf"
 abstract: >
-  Inference, simulation, and visualisation for linear birth-death (branching)
+  Inference and simulation for linear birth-death (branching)
   processes, via maximum-likelihood estimation (JAX) and Bayesian methods
   (NumPyro).
 authors:

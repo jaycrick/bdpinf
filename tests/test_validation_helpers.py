@@ -11,12 +11,12 @@ from bdpinf.analysis import (
     build_hist_bins,
     density_histogram,
     fit_single_model,
-    has_ages_in_each_epoch,
     iqr_plotting_subset,
     robust_y_max,
     theoretical_age_density,
 )
 from bdpinf.analysis import validation_helpers as vh
+from bdpinf.analysis.validation_helpers import has_ages_in_each_epoch
 from bdpinf.inference import Constraints
 from bdpinf.models.math_nested import (
     nested_terms,

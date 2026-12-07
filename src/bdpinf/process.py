@@ -69,8 +69,7 @@ class BirthDeathProcess:
         `parent_id`).
     - `genealogy_dfs_order`: validate the individual record table and return
         a preorder DFS ordering for the rooted genealogy used by the
-        serializer and plotting helpers. Pass an instance directly to
-        :func:`bdpinf.visualization.genealogy.plot_genealogy_tree` to render it.
+        serializer and the genealogy plot of the validation notebooks.
     - `log_likelihood`: compute the likelihood
         given per-epoch `birth_rates` and `death_rates` (stored internally as
         `jax.Array`).

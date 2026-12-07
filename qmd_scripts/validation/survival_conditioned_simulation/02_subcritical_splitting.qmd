@@ -56,7 +56,7 @@ from bdsurv import (
 )
 
 from bdpinf import find_project_root
-from bdpinf.visualization import (
+from bdpinf._docs_plotting import (
     plot_conditioned_trajectories,
     plot_empirical_population_mean,
     save_chart,

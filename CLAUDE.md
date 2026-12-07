@@ -99,8 +99,8 @@ Imports may only point at the same or a lower layer; `tests/test_layering.py` en
   | 3     | `inference`                                                                                             | `AgeData` and likelihood, rate-model families, constraints, Newton MLE fitting, NumPyro/NUTS, persistence |
   | 4-5   | `models.genealogy`, `process`                                                                           | `BirthDeathProcess`, the canonical object passed between modules                                          |
   | 6     | `simulation`                                                                                            | Exact-event and lifespan-at-birth simulators, survival conditioning, `bdsurv` adapters                    |
-  | 7     | `analysis`                                                                                              | Notebook-facing helpers: subset fits, recovery studies, spike detection, LaTeX tables                     |
-  | 8     | `visualization`                                                                                         | Altair charts (house theme in `altair_theme.py`, the single export path `save_chart`)                     |
+  | 7     | `analysis`                                                                                              | Notebook-facing helpers: recovery studies, spike detection, age-density frames                            |
+  | 8     | `_docs_plotting`                                                                                        | Private Altair charts of the validation notebooks (theme and `save_chart` in `altair_theme.py`)           |
 
 ### Ideas worth knowing
 
@@ -131,7 +131,9 @@ Imports may only point at the same or a lower layer; `tests/test_layering.py` en
   Where $\mu$ is an integrand weight the atom adds $(p_d/\theta_d)e^{-\Gamma(0,t_d^-]}$ to $I$ (not $m_d$ times the integrand); `nested_terms` inserts a zero-length epoch per disaster (sorted, so traced knots work), `general_terms` wraps the death rate in `DeathWithDisasters` plus an atom segment, and `terms_for` unwraps a wrapped death.
   Models carry them via `BirthDeathModel.with_disasters`; every simulator takes `disasters=` (`SplittingConfig.disasters` for splitting), and the Gillespie kernel must kill binomially at $t_d$ (not an atom in the total hazard).
   Splitting puts a level at each $t_d$ and judges an interval ending there by $\Pr(t_d^-)$, since the drop cannot be split; reversed contour pieces stay exact (the path-density change telescopes to the end levels), and the contour spine weights given ages are $I$ with atoms, i.e. the spine/non-spine density ratio.
-- **Plots.** Reusable, tested builders live in `visualization`; one-off diagnostic charts are built inline in notebooks with `alt.Chart(...)`, the shared `PTOLQUAL` palette and `save_chart`/`display_svg`.
+- **Plots.** Altair is docs-only: the `altair`, `vl-convert-python` and `itables` dependencies are in the `docs` group (included in `dev`), and `import bdpinf` never imports them.
+  Chart builders live in the private `bdpinf._docs_plotting` package (no stability promise); one-off diagnostic charts are built inline in notebooks with `alt.Chart(...)`, the shared `PTOLQUAL` palette and `save_chart`/`display_svg`.
+  Chart data comes from public frame builders in `analysis` (`age_density_frame`, `rate_frame`).
 
 ## Design rules
 
@@ -188,7 +190,7 @@ Every executable notebook follows this structure:
 
 - **Keep logic in `src/`**: cells import from `bdpinf`; heavy computation belongs in the package, not inline.
 
-- **Figures**: saved via `save_chart` / `save_chart_html` from `bdpinf.visualization`.
+- **Figures**: saved via `save_chart` / `save_chart_html` from `bdpinf._docs_plotting`.
   All figures live under a single repo-root `figures/` tree that **mirrors** the `qmd_scripts/` layout:
   ```
   figures/

@@ -199,10 +199,8 @@ name = "bdpinf"
 version = "0.11.0"
 source = { editable = "." }
 dependencies = [
-    { name = "altair" },
     { name = "bdsurv" },
     { name = "beartype" },
-    { name = "itables" },
     { name = "jax", version = "0.11.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
     { name = "jax", version = "0.12.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'emscripten' or sys_platform == 'win32'" },
     { name = "jaxtyping" },
@@ -213,14 +211,15 @@ dependencies = [
     { name = "optimistix" },
     { name = "pandas" },
     { name = "scipy" },
-    { name = "vl-convert-python" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "altair" },
     { name = "basedpyright" },
     { name = "great-docs" },
     { name = "isort" },
+    { name = "itables" },
     { name = "joblib-stubs" },
     { name = "jupyter" },
     { name = "jupyter-cache" },
@@ -235,6 +234,12 @@ dev = [
     { name = "scipy-stubs" },
     { name = "typer" },
     { name = "typing-extensions" },
+    { name = "vl-convert-python" },
+]
+docs = [
+    { name = "altair" },
+    { name = "itables" },
+    { name = "vl-convert-python" },
 ]
 gpu = [
     { name = "jax", version = "0.11.1", source = { registry = "https://pypi.org/simple" }, extra = ["cuda12"], marker = "sys_platform == 'linux'" },
@@ -243,10 +248,8 @@ gpu = [
 
 [package.metadata]
 requires-dist = [
-    { name = "altair", specifier = ">=6.0.0" },
     { name = "bdsurv", git = "https://github.com/jaycrick/bdsurv?tag=v0.10.1" },
     { name = "beartype", specifier = ">=0.19.0" },
-    { name = "itables", specifier = ">=2.7.0" },
     { name = "jax", specifier = ">=0.4.38" },
     { name = "jaxtyping", specifier = ">=0.2.38" },
     { name = "joblib", specifier = ">=1.5.3" },
@@ -256,14 +259,15 @@ requires-dist = [
     { name = "optimistix", specifier = ">=0.0.9" },
     { name = "pandas", specifier = ">=3.0.0" },
     { name = "scipy", specifier = ">=1.17.0" },
-    { name = "vl-convert-python", specifier = ">=1.9.0.post1" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "altair", specifier = ">=6.0.0" },
     { name = "basedpyright", specifier = ">=1.22.0" },
     { name = "great-docs", specifier = ">=0.14.0" },
     { name = "isort", specifier = ">=8.0.0" },
+    { name = "itables", specifier = ">=2.7.0" },
     { name = "joblib-stubs", specifier = ">=1.5.3.1.20260117" },
     { name = "jupyter", specifier = ">=1.1.1" },
     { name = "jupyter-cache", specifier = ">=1.0.1" },
@@ -278,6 +282,12 @@ dev = [
     { name = "scipy-stubs", specifier = ">=1.17.0.2" },
     { name = "typer", specifier = ">=0.24.1" },
     { name = "typing-extensions", specifier = ">=4.15.0" },
+    { name = "vl-convert-python", specifier = ">=1.9.0.post1" },
+]
+docs = [
+    { name = "altair", specifier = ">=6.0.0" },
+    { name = "itables", specifier = ">=2.7.0" },
+    { name = "vl-convert-python", specifier = ">=1.9.0.post1" },
 ]
 gpu = [
     { name = "jax", extras = ["cuda12"], marker = "sys_platform == 'linux'", specifier = ">=0.4.38" },

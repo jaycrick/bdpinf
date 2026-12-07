@@ -99,7 +99,7 @@ from bdpinf.models.math_age_densities import (
     spine_age_log_density,
 )
 from bdpinf.models.rate_functions import PiecewiseConstantRate, RateFunction
-from bdpinf.visualization import save_chart, scenario_row
+from bdpinf._docs_plotting import save_chart, scenario_row
 
 figures_dir = find_project_root() / "figures" / "validation" / "time_varying_rates"
 figures_dir.mkdir(parents=True, exist_ok=True)

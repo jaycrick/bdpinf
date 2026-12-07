@@ -1,8 +1,7 @@
 """Posterior sample and recovery-study persistence for birth-death inference.
 
 Thin save/load wrappers around ``numpy.savez_compressed`` so that posterior
-samples produced by :func:`~bdpinf.inference.fit_bayesian` (or the subset
-wrapper :func:`~bdpinf.analysis.subset_fitting.fit_subsets_bayesian`)
+samples produced by :func:`~bdpinf.inference.fit_bayesian`
 can be written to disk once and reloaded into downstream analysis notebooks
 without re-running the slow MCMC step.
 

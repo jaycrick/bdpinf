@@ -59,8 +59,8 @@ from bdpinf.simulation import (
     simulate_birth_death_lifespans,
 )
 from bdpinf.utils import derive_worker_seeds
-from bdpinf.visualization import save_chart
-from bdpinf.visualization.altair_theme import PTOLQUAL
+from bdpinf._docs_plotting import save_chart
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 
 figures_dir = find_project_root() / "figures" / "validation" / "single_epoch"
 figures_dir.mkdir(parents=True, exist_ok=True)
