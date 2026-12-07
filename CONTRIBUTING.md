@@ -15,10 +15,11 @@ Run the same before opening a PR.
 ```bash
 uv run pre-commit run --all-files   # ruff check/format, basedpyright, prose lint/format
 
-uv run pytest                       # fast suite (`-m "not slow"`), no coverage
-uv run pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=86   # as CI
+uv run pytest                       # fast suite (`-m "not slow"`, parallel through pytest-xdist `-n auto`), no coverage
+uv run pytest --durations=20 --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=86   # as CI
 uv run pytest -m slow               # slow tests only
 uv run pytest -m "slow or not slow" # everything
+uv run pytest -n0                 # one process (debugging, `--pdb`)
 uv run pytest -m regression         # golden-value tests
 uv run pytest -m recovery           # simulate-then-fit recovery (implies slow)
 uv run pytest -k "name"             # one test by name

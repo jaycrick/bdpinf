@@ -65,7 +65,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from bdpinf.inference.constraints import Constraints
 from bdpinf.inference.fitting import FitResult, fit
-from bdpinf.inference.likelihood import AgeData
+from bdpinf.inference.likelihood import AgeData, as_groups
 from bdpinf.inference.rate_models import BirthDeathModel, FreeKnots
 
 __all__ = [
@@ -335,7 +335,7 @@ _TAG_PROFILE, _TAG_JOINT, _TAG_FINAL, _TAG_POLISH = 1, 2, 3, 4
 class _Search:
     """Everything a search method needs, picklable for worker processes."""
 
-    data: AgeData
+    data: tuple[AgeData, ...]
     model: BirthDeathModel
     user: Constraints
     free_idx: list[int]
@@ -478,6 +478,7 @@ class _KnotSearch:
         for a, b in self.intervals(low, high):
             if not b > a:
                 continue
+            # Brent (1973), chapter 5 (bounded minimisation without derivatives).
             step = scipy.optimize.minimize_scalar(
                 fun, bounds=(a, b), method="bounded", options={"xatol": xatol}
             )
@@ -650,6 +651,7 @@ class _KnotSearch:
                 message="The balance properties of Sobol",
                 category=UserWarning,
             )
+            # Storn and Price (1997).
             scipy.optimize.differential_evolution(
                 lambda t: -self.profile(t),
                 self.ranges,
@@ -786,7 +788,7 @@ def _check_inputs(
 
 
 def _polished(
-    data: AgeData,
+    data: Sequence[AgeData],
     model: BirthDeathModel,
     user: Constraints,
     chosen: FitResult,
@@ -820,8 +822,8 @@ def _polished(
     return chosen
 
 
-def fit_knots(  # noqa: PLR0913
-    data: AgeData,
+def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword options
+    data: AgeData | Sequence[AgeData],
     model: BirthDeathModel,
     *,
     constraints: Constraints | None = None,
@@ -839,8 +841,12 @@ def fit_knots(  # noqa: PLR0913
 
     Parameters
     ----------
-    data : AgeData
-        Observed ages or age ranges.
+    data : AgeData | Sequence[AgeData]
+        Observed ages or age ranges, or a sequence of independent groups that
+        share the rates and knots (their log-likelihoods add, as in
+        :func:`~bdpinf.inference.fitting.fit`).
+        Every method, ``thorough=True`` and the parallel workers act on the
+        sum; the sequence is pickled to the workers.
     model : BirthDeathModel
         Must have free knots (built from a
         :class:`~bdpinf.inference.rate_models.FreeKnots`); the number of knots,
@@ -916,6 +922,7 @@ def fit_knots(  # noqa: PLR0913
         ``start_rates`` does not match ``starts``.
 
     """
+    groups = as_groups(data)
     knots, user, free_idx = _check_inputs(model, constraints)
     fit_kwargs.pop("compute_covariance", None)
     init = fit_kwargs.pop("init", None)
@@ -927,7 +934,7 @@ def fit_knots(  # noqa: PLR0913
         starts, start_rates, [knots.ranges[i] for i in free_idx]
     )
     job = _Search(
-        data,
+        groups,
         model,
         user,
         free_idx,
@@ -965,7 +972,7 @@ def fit_knots(  # noqa: PLR0913
         },
     }
     chosen = fit(
-        data,
+        groups,
         model,
         constraints=Constraints(fixed=fixed, equal=user.equal),
         init=best_natural,
@@ -973,7 +980,7 @@ def fit_knots(  # noqa: PLR0913
         **fit_kwargs,
     )
     if polish:
-        chosen = _polished(data, model, user, chosen, fit_kwargs, seed=seed)
+        chosen = _polished(groups, model, user, chosen, fit_kwargs, seed=seed)
     if chosen.log_likelihood < best_result.log_likelihood - 1e-6:
         logger.warning(
             "fit_knots: final fit log-likelihood %.6f is below the %s search "
