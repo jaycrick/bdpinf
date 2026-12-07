@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `inference`: independent groups with shared rates.
+  `log_likelihood_rates`, `fit`, `fit_knots`, `profile_likelihood_interval`, `profile_likelihood_curve`, `likelihood_surface` and `fit_bayesian` accept a sequence of `AgeData` and use the sum of the groups' log-likelihoods; groups of one kind are stacked and evaluated in one vectorised pass, so compilation does not grow with the number of groups.
+  New `group_log_likelihoods` (shape `(G,)`) and `FitResult.group_log_likelihoods`.
+  Results for a bare `AgeData` are unchanged.
+
 ### Changed
 
 - Altair is docs-only: `altair`, `vl-convert-python` and `itables` moved from the runtime dependencies to the `docs` dependency group (included in `dev`).

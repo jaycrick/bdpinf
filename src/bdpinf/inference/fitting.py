@@ -20,7 +20,7 @@ import dataclasses
 import logging
 import math
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal, NamedTuple, get_args
 
 import jax
@@ -43,11 +43,17 @@ from bdpinf.inference.constraints import (
     CompiledConstraints,
     Constraints,
 )
-from bdpinf.inference.likelihood import AgeData, log_likelihood_rates
+from bdpinf.inference.likelihood import (
+    AgeData,
+    GroupBatch,
+    as_groups,
+    batch_log_likelihoods,
+    check_groups_conditioning,
+    stack_groups,
+)
 from bdpinf.inference.rate_models import BirthDeathModel
 from bdpinf.inference.uncertainty import covariance_from_hessian
 from bdpinf.models.math_general import DEFAULT_NODES
-from bdpinf.models.math_populations import check_conditioning
 from bdpinf.models.rate_functions import RateFunction
 from bdpinf.models.validation import normalize_and_validate_inputs
 from bdpinf.utils import ensure_1d_tensor
@@ -168,6 +174,10 @@ class FitResult:
     constrained_optimum : bool
         The result is the verified output of the constrained solver
         (SLSQP and KKT Newton polish), not of the plain Newton method.
+    group_log_likelihoods : tuple[float, ...]
+        Log-likelihood of each independent group at the estimate, in the order
+        of the data (length 1 for a bare :class:`AgeData`); they sum to
+        ``log_likelihood``.
 
     """
 
@@ -197,6 +207,7 @@ class FitResult:
     reduced_hessian_min_eig: float | None = None
     active_constraints: tuple[str, ...] = ()
     constrained_optimum: bool = False
+    group_log_likelihoods: tuple[float, ...] = ()
 
     @property
     def success(self) -> bool:
@@ -274,6 +285,7 @@ class FitResult:
             "reduced_hessian_min_eig": self.reduced_hessian_min_eig,
             "active_constraints": list(self.active_constraints),
             "constrained_optimum": self.constrained_optimum,
+            "group_log_likelihoods": list(self.group_log_likelihoods),
             "n_iter": self.n_iter,
             "n_function_evals": self.n_function_evals,
             "message": self.message,
@@ -290,6 +302,11 @@ class FitResult:
 # ---------------------------------------------------------------------------
 # Initial values
 # ---------------------------------------------------------------------------
+
+
+def _pooled_ages(groups: Sequence[AgeData]) -> NDArray[np.float64]:
+    """Every genuine age of every group, as one host array."""
+    return np.concatenate([_all_ages(g) for g in groups])
 
 
 def _all_ages(data: AgeData) -> NDArray[np.float64]:
@@ -326,7 +343,9 @@ def _growth_rate_root(n_bar: float, lam: float, horizon: float) -> float | None:
     return scipy.optimize.brentq(score, lower, upper)
 
 
-def moment_initial_rates(data: AgeData) -> tuple[float, float] | None:
+def moment_initial_rates(
+    data: AgeData | Sequence[AgeData],
+) -> tuple[float, float] | None:
     r"""Constant-rate moment estimators of $(\lambda, \mu)$ from the data.
 
     For constant rates the non-spine ages tend to $\mathrm{Exp}(\lambda)$,
@@ -335,12 +354,14 @@ def moment_initial_rates(data: AgeData) -> tuple[float, float] | None:
     $\gamma(\bar n - 1) = \tilde\lambda(e^{\gamma T} - 1)$, and
     $\tilde\mu = \tilde\lambda - \tilde\gamma$.
     Returns ``None`` when no sensible root exists (for example one individual).
+    For several groups the ages and the population counts are pooled.
     """
-    ages = _all_ages(data)
+    groups = as_groups(data)
+    ages = _pooled_ages(groups)
     mean_age = float(ages.mean()) if ages.size else 0.0
-    n_bar = float(np.mean(np.asarray(data.ns)))
-    horizon = data.end_time
-    if mean_age <= 0 or n_bar <= 1.0 or data.initial_population != 1:
+    n_bar = float(np.mean(np.concatenate([np.ravel(np.asarray(g.ns)) for g in groups])))
+    horizon = groups[0].end_time
+    if mean_age <= 0 or n_bar <= 1.0 or any(g.initial_population != 1 for g in groups):
         return None
     lam = 1.0 / mean_age
     try:
@@ -412,19 +433,24 @@ def get_crude_parameter_estimates(
     return (est_birth_rates, est_death_rates)
 
 
-def _default_init(data: AgeData, model: BirthDeathModel) -> Iterator[jax.Array]:
+def _default_init(
+    groups: Sequence[AgeData], model: BirthDeathModel
+) -> Iterator[jax.Array]:
     """Yield candidate natural-scale starting vectors, best first (computed lazily)."""
-    moments = moment_initial_rates(data)
+    end_time = groups[0].end_time
+    moments = moment_initial_rates(groups)
     if moments is not None:
         yield model.constant_natural(*moments)
     try:
         birth, death = get_crude_parameter_estimates(
-            _all_ages(data), data.end_time, initial_population=data.initial_population
+            _pooled_ages(groups),
+            end_time,
+            initial_population=sum(g.initial_population for g in groups),
         )
         yield model.constant_natural(float(birth[0]), float(death[0]))
     except ValueError:
         pass
-    yield model.constant_natural(1.0 / data.end_time, 0.5 / data.end_time)
+    yield model.constant_natural(1.0 / end_time, 0.5 / end_time)
 
 
 InitSpec = (
@@ -433,7 +459,7 @@ InitSpec = (
 
 
 def _resolve_init(
-    init: InitSpec | None, data: AgeData, model: BirthDeathModel
+    init: InitSpec | None, data: Sequence[AgeData], model: BirthDeathModel
 ) -> Iterator[jax.Array]:
     """Yield the candidate starting vectors implied by the user's ``init``."""
     if init is None:
@@ -602,7 +628,7 @@ def _bucket(n: int) -> int:
 
 @dataclasses.dataclass(frozen=True)
 class _Objective:
-    """Jitted negative log-likelihood, its gradient and its Hessian."""
+    """Jitted objective (with per-group values), its gradient and its Hessian."""
 
     nll: Any
     value_and_grad: Any
@@ -657,21 +683,19 @@ def _objective(
     model: BirthDeathModel,
     compiled: CompiledConstraints,
     *,
-    has_spine: bool,
-    use_unknown_spine: bool,
-    initial_population: int,
-    end_time: float,
     condition_on_survival: bool,
     n_nodes: int,
-    has_ranges: bool = False,
     hessian_mode: str = "fwd-fwd",
 ) -> _Objective:
     """Return the jitted objective for this model and constraint structure.
 
-    The data arrays and the fixed parameter values are *arguments* of the jitted
-    functions, so one compilation serves every fit with the same structure and
-    array shapes (bootstrap replicates, profile-likelihood refits, recovery
-    studies with equal sample sizes).
+    The stacked group batches and the fixed parameter values are *arguments* of
+    the jitted functions, so one compilation serves every fit with the same
+    structure and array shapes (bootstrap replicates, profile-likelihood
+    refits, recovery studies with equal sample sizes).
+    The number of groups enters only through array shapes: the groups of one
+    kind are a vmapped batch, so the traced program is the same for one group
+    and for twenty.
     Reverse mode gives the gradient and forward-over-forward the Hessian, which
     compiles about twice as fast as the default for the small parameter counts
     here.
@@ -679,54 +703,44 @@ def _objective(
     key = (
         model,
         compiled.structure_key,
-        has_spine,
-        use_unknown_spine,
-        initial_population,
-        end_time,
         condition_on_survival,
         n_nodes,
-        has_ranges,
         hessian_mode,
     )
     cached = _OBJECTIVES.get(key)
     if cached is not None:
         return cached
 
-    def penalised(
-        free: jax.Array,
-        *,
-        non_spine: jax.Array,
-        spine: jax.Array,
-        ns: jax.Array,
-        fixed_natural: jax.Array,
-        n_valid: jax.Array,
-        upper: jax.Array,
-        weights: jax.Array,
+    def group_values(
+        free: jax.Array, *, batches: tuple[GroupBatch, ...], fixed_natural: jax.Array
     ) -> jax.Array:
         birth, death = model.rates(compiled.expand(free, fixed_natural))
-        data = AgeData(
-            non_spine_ages=non_spine,
-            spine_ages=spine if has_spine else None,
-            ns=ns,
-            end_time=end_time,
-            use_unknown_spine=use_unknown_spine,
-            initial_population=initial_population,
-            n_non_spine=None if has_ranges else n_valid,
-            upper_ages=upper if has_ranges else None,
-            weights=weights if has_ranges else None,
-        )
-        log_lik = log_likelihood_rates(
-            data,
+        return batch_log_likelihoods(
+            batches,
             birth,
             death,
             condition_on_survival=condition_on_survival,
             n_nodes=n_nodes,
             disasters=model.disasters,
         )
+
+    def penalised(
+        free: jax.Array, *, batches: tuple[GroupBatch, ...], fixed_natural: jax.Array
+    ) -> jax.Array:
+        log_lik = group_values(free, batches=batches, fixed_natural=fixed_natural).sum()
         return jnp.where(jnp.isfinite(log_lik), -log_lik, _PENALTY)
 
+    def value_and_groups(
+        free: jax.Array, *, batches: tuple[GroupBatch, ...], fixed_natural: jax.Array
+    ) -> tuple[jax.Array, jax.Array]:
+        # One traced pass gives both, so reporting the per-group values costs no
+        # extra compilation.
+        values = group_values(free, batches=batches, fixed_natural=fixed_natural)
+        log_lik = values.sum()
+        return jnp.where(jnp.isfinite(log_lik), -log_lik, _PENALTY), values
+
     objective = _Objective(
-        nll=jax.jit(penalised),
+        nll=jax.jit(value_and_groups),
         value_and_grad=jax.jit(jax.value_and_grad(penalised)),
         hessian=jax.jit(_hessian_function(penalised, hessian_mode)),
     )
@@ -737,18 +751,20 @@ def _objective(
 
 
 def _check_method_and_window(
-    data: AgeData, model: BirthDeathModel, method: str
+    groups: Sequence[AgeData], model: BirthDeathModel, method: str
 ) -> None:
     """Raise ``ValueError`` for an unknown optimiser or a window mismatch."""
     if method not in _METHODS:
         msg = f"Unsupported method '{method}'. Choose from {list(_METHODS)}."
         raise ValueError(msg)
-    if not np.isclose(model.end_time, data.end_time):
-        msg = (
-            f"Model window {model.end_time} does not match the data "
-            f"observation time {data.end_time}."
-        )
-        raise ValueError(msg)
+    for index, group in enumerate(groups):
+        if not np.isclose(model.end_time, group.end_time):
+            which = f"Group {index}: " if len(groups) > 1 else ""
+            msg = (
+                f"{which}Model window {model.end_time} does not match the data "
+                f"observation time {group.end_time}."
+            )
+            raise ValueError(msg)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -760,10 +776,11 @@ class _Problem:
     nll: Callable[[jax.Array], jax.Array]
     value_and_grad: Callable[[jax.Array], tuple[jax.Array, jax.Array]]
     hessian: Callable[[jax.Array], jax.Array]
+    group_values: Callable[[jax.Array], jax.Array]
 
 
 def _prepare_problem(
-    data: AgeData,
+    groups: Sequence[AgeData],
     model: BirthDeathModel,
     compiled: CompiledConstraints,
     *,
@@ -773,47 +790,21 @@ def _prepare_problem(
     hessian_mode: str,
     tol: float,
 ) -> _Problem:
-    """Fetch the jitted objective, build the runtime arrays and bind them."""
+    """Fetch the jitted objective, stack the groups and bind them."""
     objective = _objective(
         model,
         compiled,
-        has_spine=data.spine_ages is not None,
-        use_unknown_spine=data.use_unknown_spine,
-        initial_population=data.initial_population,
-        end_time=data.end_time,
         condition_on_survival=condition_on_survival,
         n_nodes=n_nodes,
-        has_ranges=data.has_ranges,
         hessian_mode=hessian_mode,
     )
-    n_rest = (
-        len(data.non_spine_ages) if data.n_non_spine is None else int(data.n_non_spine)
-    )
-    padded = (
-        data
-        if pad_to_bucket is False or data.n_non_spine is not None
-        else data.padded(_bucket(n_rest))
-    )
     runtime = {
-        "non_spine": jnp.asarray(padded.non_spine_ages),
-        "spine": (
-            jnp.zeros(0) if data.spine_ages is None else jnp.asarray(data.spine_ages)
-        ),
-        "ns": jnp.asarray(data.ns),
+        "batches": stack_groups(groups, _bucket if pad_to_bucket else None),
         "fixed_natural": jnp.asarray(compiled.fixed_natural),
-        "n_valid": jnp.asarray(n_rest),
-        "upper": (
-            jnp.zeros(0)
-            if padded.upper_ages is None
-            else jnp.asarray(padded.upper_ages)
-        ),
-        "weights": (
-            jnp.zeros(0) if padded.weights is None else jnp.asarray(padded.weights)
-        ),
     }
 
     def nll(free: jax.Array) -> jax.Array:
-        return objective.nll(free, **runtime)
+        return objective.nll(free, **runtime)[0]
 
     def value_and_grad(free: jax.Array) -> tuple[jax.Array, jax.Array]:
         return objective.value_and_grad(free, **runtime)
@@ -821,18 +812,25 @@ def _prepare_problem(
     def hessian(free: jax.Array) -> jax.Array:
         return objective.hessian(free, **runtime)
 
-    n_obs = max(1, data.n_observations)
+    def group_values(free: jax.Array) -> jax.Array:
+        return objective.nll(free, **runtime)[1]
+
+    n_obs = max(1, sum(g.n_observations for g in groups))
     return _Problem(
         compiled=compiled,
         grad_tol=tol * n_obs,
         nll=nll,
         value_and_grad=value_and_grad,
         hessian=hessian,
+        group_values=group_values,
     )
 
 
 def _first_start(
-    problem: _Problem, init: InitSpec | None, data: AgeData, model: BirthDeathModel
+    problem: _Problem,
+    init: InitSpec | None,
+    data: Sequence[AgeData],
+    model: BirthDeathModel,
 ) -> tuple[NDArray[np.float64], jax.Array]:
     """Return the first candidate start with a finite likelihood (reduced, natural)."""
     for candidate in _resolve_init(init, data, model):
@@ -1091,7 +1089,7 @@ def _wall_step(  # noqa: C901, PLR0911  # a chain of early exits
 
 
 def fit(  # noqa: PLR0913  # public entry point: documented keyword options
-    data: AgeData,
+    data: AgeData | Sequence[AgeData],
     model: BirthDeathModel,
     *,
     constraints: Constraints | None = None,
@@ -1114,8 +1112,15 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
 
     Parameters
     ----------
-    data : AgeData
-        Observed ages (see :meth:`AgeData.from_groups`).
+    data : AgeData | Sequence[AgeData]
+        Observed ages (see :meth:`AgeData.from_groups`), or a sequence of
+        independent groups (a list or a tuple of :class:`AgeData`).
+        Groups share the rates, the disasters and the observation window and
+        their log-likelihoods add, so the fit maximises the sum, and the
+        starting values, convergence tolerance, covariance and Hessian all
+        refer to it.
+        The estimate is the same for any order of the groups.
+        See "Independent groups" in ``docs/likelihoods.qmd``.
     model : BirthDeathModel
         Parametric family for the birth and death rates, on the same
         observation window as ``data``.
@@ -1152,16 +1157,18 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         Iteration limit per optimiser run.
     condition_on_survival : bool
         Condition the population-count term on non-extinction.
-        Only defined for ``data.initial_population == 1``;
+        Only defined for ``initial_population == 1`` in every group;
         pass ``False`` for more than one initial individual.
     compute_covariance : bool
         Compute the covariance from the observed information.
     n_nodes : int
         Gauss-Legendre nodes per segment for non-piecewise-constant rates.
     pad_to_bucket : bool
-        Pad the age vector (masked out of the likelihood) to the next power of
+        Pad the age vectors (masked out of the likelihood) to the next power of
         two so that fits with similar sample sizes share one compilation of the
         gradient and Hessian, which otherwise dominates the run time.
+        The groups of one kind are padded to the longest and evaluated as one
+        batch, so the compilation does not depend on the number of groups.
         Results are identical to the unpadded fit.
     hessian_mode : {"fwd-fwd", "fwd-rev", "fd-grad"}
         How the Hessian is computed.
@@ -1188,17 +1195,20 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
     ------
     ValueError
         If the model and data windows differ, ``method`` is unknown, no
-        starting point has a finite likelihood, or ``condition_on_survival`` is
-        True with ``data.initial_population > 1``.
+        starting point has a finite likelihood, ``condition_on_survival`` is
+        True with ``initial_population > 1``, or ``data`` is an empty sequence,
+        holds a non-:class:`AgeData` element or groups with different
+        ``end_time`` values (the message names the group).
 
     """
-    check_conditioning(data.initial_population, condition_on_survival)
-    _check_method_and_window(data, model, method)
+    groups = as_groups(data)
+    check_groups_conditioning(groups, condition_on_survival)
+    _check_method_and_window(groups, model, method)
     constraints = constraints or Constraints()
     if n_starts is None:
         n_starts = _THOROUGH_STARTS if thorough else 1
     problem = _prepare_problem(
-        data,
+        groups,
         model,
         constraints.compile(model.params),
         condition_on_survival=condition_on_survival,
@@ -1225,7 +1235,7 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         )
         outcomes = [best]
     else:
-        first, natural0 = _first_start(problem, init, data, model)
+        first, natural0 = _first_start(problem, init, groups, model)
         starts = _starting_points(
             problem,
             model,
@@ -1302,6 +1312,9 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         reduced_hessian_min_eig=guard.reduced_eig,
         active_constraints=guard.active,
         constrained_optimum=guard.outcome is not None,
+        group_log_likelihoods=tuple(
+            float(v) for v in problem.group_values(jnp.asarray(x_best))
+        ),
     )
 
 
@@ -1349,12 +1362,13 @@ class _Profiler(NamedTuple):
 
 def _make_profiler(
     result: FitResult,
-    data: AgeData,
+    data: AgeData | Sequence[AgeData],
     name: str,
     level: float,
     fit_kwargs: dict[str, Any],
 ) -> _Profiler:
     """Build the fix-and-re-optimise function shared by the interval and the curve."""
+    groups = as_groups(data)
     if name not in result.model.names:
         msg = f"Unknown parameter '{name}'"
         raise ValueError(msg)
@@ -1374,7 +1388,7 @@ def _make_profiler(
     def loglik(value: float) -> float:
         constraints = Constraints(fixed={**fixed_base, name: value}, equal=equal)
         refit = fit(
-            data,
+            groups,
             result.model,
             constraints=constraints,
             init=result,
@@ -1388,7 +1402,7 @@ def _make_profiler(
 
 def profile_likelihood_curve(
     result: FitResult,
-    data: AgeData,
+    data: AgeData | Sequence[AgeData],
     name: str,
     *,
     values: ArrayLike | None = None,
@@ -1406,8 +1420,9 @@ def profile_likelihood_curve(
     ----------
     result : FitResult
         The maximum-likelihood fit.
-    data : AgeData
-        The data it was fitted to.
+    data : AgeData | Sequence[AgeData]
+        The data it was fitted to; a sequence is profiled as independent
+        groups whose log-likelihoods add (as in :func:`fit`).
     name : str
         Parameter to profile (a name in ``result.model.names``).
     values : array-like or None
@@ -1454,7 +1469,7 @@ def profile_likelihood_curve(
 
 def profile_likelihood_interval(
     result: FitResult,
-    data: AgeData,
+    data: AgeData | Sequence[AgeData],
     name: str,
     *,
     level: float = 0.95,
@@ -1472,8 +1487,9 @@ def profile_likelihood_interval(
     ----------
     result : FitResult
         The maximum-likelihood fit.
-    data : AgeData
-        The data it was fitted to.
+    data : AgeData | Sequence[AgeData]
+        The data it was fitted to; a sequence is profiled as independent
+        groups whose log-likelihoods add (as in :func:`fit`).
     name : str
         Parameter to profile (a name in ``result.model.names``).
     level : float
@@ -1550,7 +1566,7 @@ class LikelihoodSurface:
 
 def likelihood_surface(
     result: FitResult,
-    data: AgeData,
+    data: AgeData | Sequence[AgeData],
     x_name: str,
     y_name: str,
     *,
@@ -1571,8 +1587,9 @@ def likelihood_surface(
     ----------
     result : FitResult
         The maximum-likelihood fit supplying the other parameter values.
-    data : AgeData
-        The data it was fitted to.
+    data : AgeData | Sequence[AgeData]
+        The data it was fitted to; a sequence is evaluated as independent
+        groups whose log-likelihoods add (as in :func:`fit`).
     x_name, y_name : str
         Two distinct parameters (names in ``result.model.names``).
     x_values, y_values : array-like
@@ -1602,6 +1619,9 @@ def likelihood_surface(
         raise ValueError(msg)
     xs = np.asarray(x_values, dtype=np.float64)
     ys = np.asarray(y_values, dtype=np.float64)
+    groups = as_groups(data)
+    check_groups_conditioning(groups, condition_on_survival)
+    batches = stack_groups(groups)
     base = np.array([result.params[n] for n in names], dtype=np.float64)
     ix, iy = names.index(x_name), names.index(y_name)
     grid = np.full((len(ys), len(xs)), -np.inf, dtype=np.float64)
@@ -1611,14 +1631,14 @@ def likelihood_surface(
             point[ix], point[iy] = xv, yv
             birth, death = result.model.rates(jnp.asarray(point))
             grid[i, j] = float(
-                log_likelihood_rates(
-                    data,
+                batch_log_likelihoods(
+                    batches,
                     birth,
                     death,
                     condition_on_survival=condition_on_survival,
                     n_nodes=n_nodes,
                     disasters=result.model.disasters,
-                )
+                ).sum()
             )
     return LikelihoodSurface(
         x_name=x_name,

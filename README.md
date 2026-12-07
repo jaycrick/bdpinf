@@ -75,6 +75,16 @@ linear = fit(data, BirthDeathModel.piecewise_linear([250.0, 500.0]), init=result
 print(linear.params, linear.log_likelihood)
 ```
 
+Several independent datasets that share the rates (for example several works
+of one corpus, each with its own spine) are fitted together by passing a list of
+`AgeData`; their log-likelihoods add:
+
+```python
+groups = [AgeData.from_groups([ages], end_time=500.0) for ages in (ages_a, ages_b)]
+joint = fit(groups, BirthDeathModel.piecewise_constant([500.0]))
+print(joint.group_log_likelihoods)  # one entry per group, summing to joint.log_likelihood
+```
+
 Render the research-notebook site (notebooks live under `qmd_scripts/`; output
 goes to `_output/`).
 This includes the slow, multi-chain Bayesian validation
