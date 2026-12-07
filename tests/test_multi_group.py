@@ -378,10 +378,14 @@ class TestMultiGroup:
         assert np.all(hits >= required), hits
 
     # 8. Knots ---------------------------------------------------------------
-    # Birth jumps 0.02 -> 0.10 at t = 30 (window 60), death 0.02, 15 groups.
-    # Argmax of the summed log-likelihood over the knot, rates at the truth,
-    # lies within 3 of 30 for four seed sets; the fitted rates are free, so the
-    # tolerance is 6 (twice the observed worst case).
+    # Birth jumps 0.01 -> 0.12 at t = 30 (window 60), death 0.05, 15 groups
+    # of 3 to 60 ages (about 160 to 265 ages in all).
+    # With the rates fitted freely, the argmax of the profile over the knot (grid
+    # step 2) lies at 28, 32, 32, 30, 30 and 30 for six seed sets
+    # (first seeds 1000, 2000, 3000, 4000, 5000, 9000): within 2 of 30.
+    # The tolerance is 4, twice the worst case.
+    # A smaller jump (0.02 -> 0.10, death 0.02) was not identifiable: the
+    # profile mode sat at 40 for the seed used.
     def test_knot_recovery(self) -> None:
         groups, model = _knot_fixture()
         found = fit_knots(groups, model, seed=0)  # type: ignore[arg-type]
@@ -392,18 +396,8 @@ class TestMultiGroup:
     def test_knot_recovery_thorough_parallel(self) -> None:
         groups, model = _knot_fixture()
         found = fit_knots(groups, model, thorough=True, workers=2, seed=0)  # type: ignore[arg-type]
-        # With free rates the likelihood has a second, higher mode for this
-        # sample (knot near 40, log-likelihood -736.98 against -742.50 with the
-        # knot at the true 30), which the global methods find and the local
-        # default search does not.  So the check is that the best placement is
-        # at least as good as the one at the truth, not that it is near it.
-        at_truth = fit(
-            groups,  # type: ignore[arg-type]
-            model,
-            constraints=Constraints(fixed={model.knot_names[0]: KNOT_TRUTH}),
-        )
         assert np.isfinite(found.log_likelihood)
-        assert found.log_likelihood >= at_truth.log_likelihood
+        assert abs(float(found.knot_times[0]) - KNOT_TRUTH) <= KNOT_TOLERANCE
         assert len(found.fit.group_log_likelihoods) == len(groups)
 
     # 9. Profile and surface ---------------------------------------------------
@@ -530,15 +524,15 @@ _INDEX_1 = r"(?i)(group\w*|index)\W{0,3}1\b"
 _INDEX_2 = r"(?i)(group\w*|index)\W{0,3}2\b"
 
 KNOT_TRUTH = 30.0
-KNOT_TOLERANCE = 6.0
+KNOT_TOLERANCE = 4.0
 
 
 @functools.cache
 def _knot_fixture() -> tuple[tuple[AgeData, ...], BirthDeathModel]:
     end = 60.0
     times = jnp.array([KNOT_TRUTH, end])
-    birth = PiecewiseConstantRate(jnp.array([0.02, 0.10]), times)
-    death = PiecewiseConstantRate(jnp.array([0.02, 0.02]), times)
+    birth = PiecewiseConstantRate(jnp.array([0.01, 0.12]), times)
+    death = PiecewiseConstantRate(jnp.array([0.05, 0.05]), times)
     ordered = _populations(birth, death, 15, first_seed=1000, sizes=(3, 60))
     groups = tuple(AgeData.from_groups([a], end) for a in ordered)
     model = BirthDeathModel.piecewise_constant(FreeKnots(1, end, bounds=(15.0, 50.0)))

@@ -738,10 +738,6 @@ def _batch_log_likelihoods(
         batch.upper,
         batch.weights,
     )
-    if len(batch.positions) == 1:
-        # A batch of one needs no mapping; the unbatched program is the one a
-        # lone dataset has always compiled.
-        return one(tuple(a[0] for a in arrays))[None]
     return jax.vmap(one)(arrays)
 
 
