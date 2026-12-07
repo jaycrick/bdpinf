@@ -1,11 +1,11 @@
-"""Tests for visualization.genealogy: tree plotting."""
+"""Tests for _docs_plotting.genealogy: tree plotting."""
 
 import altair as alt
 import pandas as pd
 import pytest
 
+from bdpinf._docs_plotting.genealogy import plot_genealogy_tree
 from bdpinf.process import BirthDeathProcess
-from bdpinf.visualization.genealogy import plot_genealogy_tree
 
 
 def _layer_mark_types(spec: dict) -> set[str]:

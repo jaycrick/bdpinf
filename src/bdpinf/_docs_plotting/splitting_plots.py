@@ -8,7 +8,7 @@ import altair as alt
 import numpy as np
 import pandas as pd
 
-from bdpinf.visualization.altair_theme import PTOLQUAL
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 
 if TYPE_CHECKING:
     from bdpinf.simulation.conditioned import ConditionedTrajectory

@@ -8,9 +8,9 @@ import pandas as pd
 import pytest
 from numpy.testing import assert_array_equal
 
+from bdpinf._docs_plotting.genealogy import plot_genealogy_tree
 from bdpinf.inference.likelihood import log_likelihood
 from bdpinf.process import BirthDeathProcess
-from bdpinf.visualization.genealogy import plot_genealogy_tree
 
 
 class TestBirthDeathProcessInit:

@@ -1,5 +1,7 @@
 """Test free knot times: the spec, the interval transform, MLE and Bayesian fits."""
 
+import sys
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -8,7 +10,13 @@ import pytest
 from bdpinf.inference.bayesian import BayesianMCMCConfig, fit_bayesian
 from bdpinf.inference.constraints import Constraints
 from bdpinf.inference.fitting import fit
-from bdpinf.inference.knots import _candidates, _run_methods, _Search, fit_knots
+from bdpinf.inference.knots import (
+    MethodResult,
+    _candidates,
+    _run_methods,
+    _Search,
+    fit_knots,
+)
 from bdpinf.inference.likelihood import AgeData, log_likelihood_rates
 from bdpinf.inference.rate_models import BirthDeathModel, FreeKnots
 from bdpinf.models.rate_functions import PiecewiseConstantRate
@@ -113,6 +121,7 @@ class TestFreeKnots:
             rtol=1e-10,
         )
 
+    @pytest.mark.slow
     def test_gradient_wrt_knot_is_finite(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_linear(FreeKnots(1, _T))
         base = np.array(model.constant_natural(0.05, 0.02))
@@ -150,6 +159,7 @@ class TestFitKnots:
         result = fit_knots(data, model, seed=0)
         assert 60.0 <= result.knot_times[0] <= 90.0
 
+    @pytest.mark.slow
     def test_beats_fixed_wrong_knot(self, data: AgeData) -> None:
         wrong = fit(data, BirthDeathModel.piecewise_constant([80.0, _T]))
         free = fit_knots(
@@ -157,6 +167,7 @@ class TestFitKnots:
         )
         assert free.log_likelihood > wrong.log_likelihood
 
+    @pytest.mark.slow
     def test_two_knots_sorted(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_constant(FreeKnots(2, _T))
         result = fit_knots(data, model, n_candidates=16, seed=0)
@@ -192,6 +203,7 @@ class TestKnotMethods:
         assert parallel.method == serial.method
         assert parallel.log_likelihood == pytest.approx(serial.log_likelihood, abs=1e-4)
 
+    @pytest.mark.slow
     def test_fixed_knot_is_left_out_of_the_search(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_constant(
             FreeKnots(2, _T, bounds=[(10.0, 80.0), (80.0, 99.0)])
@@ -293,6 +305,7 @@ class TestMinSpacing:
         for found in result.method_results.values():
             assert np.all(_gaps(found.knot_times) >= spacing - 1e-6)
 
+    @pytest.mark.slow
     def test_binding_spacing(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_constant(
             FreeKnots(2, _T, bounds=(5.0, 95.0), min_spacing=60.0)
@@ -397,18 +410,64 @@ def _pinned_job(case: str) -> _Search:
     )
 
 
+# The two-knot Brent search runs over a ragged profile (the likelihood has a
+# kink at every observed age).  It has two outcomes, both local maxima of the
+# profile, and which one it reaches flips with perturbations of the profile
+# values as small as 1e-11 (checked by adding noise of that size to the profile
+# log-likelihood: both outcomes occur at every noise level from 1e-11 to 1e-7).
+# Different CPUs round differently, so the search lands on the second one on
+# some Linux runners.  The log-likelihood of each outcome is a property of its
+# knots, so each is pinned exactly; the better one is the recorded `_PINNED`
+# value, the other is listed here (log-likelihood from the profile fit at
+# those knots: -2280.8327, 2.79 below the better one).  See #22.
+_BRENT_TWO_OUTCOMES = (
+    ([20.132153582959376, 50.02414764571339], -2278.041092731567),
+    ([20.109787866064057, 49.57838475201913], -2280.83267925422),
+)
+
+
 class TestRunMethodsPinned:
     """Pin the knot searches (recorded before they were refactored)."""
 
     @pytest.mark.parametrize("case", ["one", "two"])
     @pytest.mark.parametrize("which", ["brent", "de-profile", "grid-newton", "all"])
-    def test_method_results_are_unchanged(self, case: str, which: str) -> None:
+    def test_method_results_are_unchanged(
+        self, case: str, which: str, request: pytest.FixtureRequest
+    ) -> None:
+        if case == "two" and which == "all":
+            # Grid-newton in the chained search follows the two-outcome Brent
+            # profile (#22), so its knots differ between Linux runner CPUs.
+            request.applymarker(
+                pytest.mark.xfail(
+                    condition=sys.platform == "linux",
+                    strict=False,
+                    reason="Chained knot search depends on the CPU, see #22",
+                )
+            )
         names = _ALL if which == "all" else (which,)
         found = _run_methods(names, _pinned_job(case))
         expected = _PINNED[f"{case}|{which}"]
         assert list(found) == list(expected)
         for name, (result, _) in found.items():
             times, value, n_fits = expected[name]
+            if case == "two" and name == "brent":
+                self._check_brent_two(result)
+                continue
             np.testing.assert_allclose(result.knot_times, times, rtol=1e-9)
             assert result.log_likelihood == pytest.approx(value, rel=1e-9)
             assert result.n_fits == n_fits
+
+    @staticmethod
+    def _check_brent_two(result: MethodResult) -> None:
+        """Match one of the two outcomes of the two-knot Brent search."""
+        nearest = min(
+            _BRENT_TWO_OUTCOMES,
+            key=lambda o: float(np.max(np.abs(result.knot_times - o[0]))),
+        )
+        times, value = nearest
+        tol = 1e-3 if nearest is _BRENT_TWO_OUTCOMES[1] else 3e-5
+        np.testing.assert_allclose(result.knot_times, times, rtol=1e-6)
+        # The knots of the second outcome are located to about 1e-6, and the
+        # profile has a kink there, so its log-likelihood is known to 1e-3
+        # (macOS -2280.83268, Linux -2280.83258).
+        assert result.log_likelihood == pytest.approx(value, abs=tol)

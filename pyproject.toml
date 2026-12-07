@@ -1,14 +1,12 @@
 [project]
 name = "bdpinf"
-version = "0.11.0"
-description = "Inference, simulation, and visualisation for linear birth-death (branching) processes."
+version = "0.12.0"
+description = "Inference and simulation for linear birth-death (branching) processes."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-  "altair>=6.0.0",
-  "bdsurv>=0.10.1",
+  "bdsurv==0.12.0",
   "beartype>=0.19.0",
-  "itables>=2.7.0",
   "jax>=0.4.38",
   "jaxtyping>=0.2.38",
   "joblib>=1.5.3",
@@ -17,8 +15,7 @@ dependencies = [
   "optax>=0.2.4",
   "optimistix>=0.0.9",
   "pandas>=3.0.0",
-  "scipy>=1.17.0",
-  "vl-convert-python>=1.9.0.post1"
+  "scipy>=1.17.0"
 ]
 
 # bdsurv is not on PyPI; it is installed from its public GitHub repository,
@@ -27,16 +24,23 @@ dependencies = [
 # For local co-development, temporarily point this at
 # `{ path = "../bdsurv", editable = true }`.
 [tool.uv.sources]
-bdsurv = { git = "https://github.com/jaycrick/bdsurv", tag = "v0.10.1" }
+bdsurv = { git = "https://github.com/jaycrick/bdsurv", tag = "v0.12.0" }
 
 [dependency-groups]
 gpu = [
   "jax[cuda12]>=0.4.38; sys_platform == 'linux'",
   "nvidia-cudnn-cu12<9.10; sys_platform == 'linux'"
 ]
+docs = [
+  "altair>=6.0.0",
+  "itables>=2.7.0",
+  "vl-convert-python>=1.9.0.post1"
+]
 dev = [
+  {include-group = "docs"},
   "basedpyright>=1.22.0",
   "great-docs>=0.14.0",
+  "hypothesis>=6.170.32",
   "isort>=8.0.0",
   "joblib-stubs>=1.5.3.1.20260117",
   "jupyter-cache>=1.0.1",
@@ -46,12 +50,13 @@ dev = [
   "pandas-stubs>=3.0.0.260204",
   "pre-commit>=4.5.1",
   "pytest-cov>=7.0.0",
+  "pytest-xdist>=3.8.0",
   "pytest>=9.0.2",
   "quarto>=0.1.0",
   "ruff>=0.15.1",
   "scipy-stubs>=1.17.0.2",
   "typer>=0.24.1",
-  "typing-extensions>=4.15.0"
+  "typing-extensions>=4.15.0",
 ]
 
 [tool.isort]
@@ -157,7 +162,7 @@ convention = "numpy"
 ]
 
 [tool.pytest.ini_options]
-addopts = "-m \"not slow\" --strict-markers"
+addopts = "-m \"not slow\" --strict-markers -n auto"
 markers = [
   "recovery: simulate-then-fit parameter recovery tests (implies slow)",
   "regression: golden-value tests guarding against numerical drift",

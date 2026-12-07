@@ -47,25 +47,20 @@ _LAYERS: dict[str, int] = {
     "bdpinf.simulation.simulator": 6,
     "bdpinf.simulation": 6,
     "bdpinf.analysis.asymptotic_consistency": 7,
-    "bdpinf.analysis.latex_tables": 7,
+    "bdpinf.analysis.age_density_frames": 7,
     "bdpinf.analysis.multi_epoch_recovery": 7,
     "bdpinf.analysis.single_epoch": 7,
     "bdpinf.analysis.single_epoch_recovery": 7,
     "bdpinf.analysis.spike_detection": 7,
-    "bdpinf.analysis.subset_fitting": 7,
     "bdpinf.analysis.validation_helpers": 7,
     "bdpinf.analysis": 7,
-    "bdpinf.visualization.age_density_plots": 8,
-    "bdpinf.visualization.age_fit_plot": 8,
-    "bdpinf.visualization.altair_theme": 8,
-    "bdpinf.visualization.bayesian_plots": 8,
-    "bdpinf.visualization.correlation_plots": 8,
-    "bdpinf.visualization.figure_manifest": 8,
-    "bdpinf.visualization.genealogy": 8,
-    "bdpinf.visualization.likelihood_plots": 8,
-    "bdpinf.visualization.plotting": 8,
-    "bdpinf.visualization.splitting_plots": 8,
-    "bdpinf.visualization": 8,
+    "bdpinf._docs_plotting.age_density_plots": 8,
+    "bdpinf._docs_plotting.altair_theme": 8,
+    "bdpinf._docs_plotting.genealogy": 8,
+    "bdpinf._docs_plotting.likelihood_plots": 8,
+    "bdpinf._docs_plotting.plotting": 8,
+    "bdpinf._docs_plotting.splitting_plots": 8,
+    "bdpinf._docs_plotting": 8,
     "bdpinf": 9,
 }
 
@@ -160,6 +155,7 @@ class TestCoreImportIsolation:
             "import sys\n"
             "import bdpinf\n"
             "import bdpinf.simulation\n"
+            "import bdpinf.analysis\n"
             "import bdpinf.inference\n"
             "assert 'altair' not in sys.modules, sorted(sys.modules)\n"
         )

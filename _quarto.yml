@@ -5,7 +5,7 @@ project:
     - qmd_scripts/validation/**/*.qmd
     - docs/*.qmd
 
-bibliography: bibliography.bib
+bibliography: docs/references.bib
 cite-method: citeproc
 link-citations: true
 

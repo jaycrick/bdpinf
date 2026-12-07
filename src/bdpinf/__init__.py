@@ -1,14 +1,14 @@
-"""bdpinf: inference, simulation, and visualisation for linear birth-death processes.
+"""bdpinf: inference and simulation for linear birth-death processes.
 
 This package provides birth-death process modeling tools, including parameter
-estimation, simulation, and visualization capabilities.
+estimation and simulation.
 
 The package is organized into focused modules:
 - process: The BirthDeathProcess model
 - models: Pure mathematical functions and input validation
 - inference: Parameter fitting and likelihood calculations
 - simulation: Birth-death process simulation
-- visualization: Plotting and data visualization
+- analysis: Helpers for the validation notebooks and recovery studies
 
 Import the components you need directly from their respective modules.
 """
@@ -32,7 +32,7 @@ from .process import BirthDeathProcess
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 __author__ = "JC"
 __email__ = "jcacademicresearch@gmail.com"
 

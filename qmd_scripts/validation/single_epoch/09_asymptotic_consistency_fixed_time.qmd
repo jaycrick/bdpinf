@@ -7,13 +7,13 @@ date: last-modified
 
 The other asymptotic notebook lets the observation time $T$ grow.
 Here $T$ is fixed and the *sample* grows:
-each replicate draws one spine age and $n_{\max}-1$ non-spine ages once,
+each replicate draws one spine age and $n_{\max} - 1$ non-spine ages once,
 and fit $k$ uses the first $n_k$ ages (the spine first), so the data are nested.
 Each fit is warm-started at the previous MLE.
 The size grid has 50 points, linear from 1 to $n_{\max}$,
 the 99th percentile of the population size given survival in the supercritical regime;
 all regimes share it.
-The count term uses $n=n_k$.
+The count term uses $n = n_k$.
 
 Note that, given survival, the population size is geometric,
 so its log-probability is *linear* in $n$ and competes with the $O(n)$ age terms.
@@ -52,12 +52,12 @@ from IPython.display import display
 from itables import show as show_table
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart
+from bdpinf._docs_plotting.plotting import plot_parameter_consistency
 from bdpinf.analysis.validation_helpers import safe_mean, safe_var
 from bdpinf.inference import load_recovery_results
 from bdpinf.models.math_populations import population_geometric_parameter
 from bdpinf.utils import format_table_dataframe
-from bdpinf.visualization import save_chart
-from bdpinf.visualization.plotting import plot_parameter_consistency
 
 seed = 42
 bootstrap_samples = 1000

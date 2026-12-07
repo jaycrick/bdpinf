@@ -130,31 +130,13 @@ reference:
       - simulation.conditioned.simulate_survival_splitting
       - name: simulation.conditioned.ConditionedTrajectory
 
-  - title: Visualization
-    desc: Altair rendering utilities for model results and diagnostics.
-    contents:
-      - visualization.altair_theme.save_chart
-      - visualization.altair_theme.save_chart_html
-      - visualization.altair_theme.display_svg
-      - visualization.altair_theme.set_figure_dir
-      - visualization.genealogy.plot_genealogy_tree
-      - visualization.bayesian_plots
-      - visualization.splitting_plots
-      - visualization.plotting
-      - visualization.likelihood_plots
-      - visualization.age_fit_plot
-      - visualization.age_density_plots
-      - visualization.correlation_plots
-
   - title: Analysis
     desc: >
-      Higher-level helpers for fitting and summarising results across named
-      data subsets, and for generating/persisting validation and recovery
-      studies.
+      Helpers for the validation notebooks: recovery studies, bootstrap
+      confidence intervals and age-density frames.
     contents:
       - analysis.single_epoch
-      - analysis.subset_fitting
-      - analysis.latex_tables
+      - analysis.age_density_frames
       - analysis.validation_helpers
       - analysis.spike_detection
       - analysis.asymptotic_consistency

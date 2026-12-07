@@ -26,10 +26,10 @@ import pandas as pd
 from IPython.display import display
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import display_svg, save_chart
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 from bdpinf.analysis import iqr_plotting_subset
 from bdpinf.inference import load_recovery_results
-from bdpinf.visualization import display_svg, save_chart
-from bdpinf.visualization.altair_theme import PTOLQUAL
 
 figures_dir = find_project_root() / "figures" / "validation" / "multi_epoch"
 figures_dir.mkdir(parents=True, exist_ok=True)

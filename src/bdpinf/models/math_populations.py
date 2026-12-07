@@ -1,6 +1,7 @@
 r"""Population log-likelihood calculations for birth-death processes.
 
-Tavaré (2018) formula for P(Z_T = n | Z_0 = n0) (see ``bibliography.bib``),
+Tavaré (2018) formula for P(Z_T = n | Z_0 = n0) (see ``docs/references.bib``;
+REF?: equation number not verified),
 written in the paper's notation [paper: Eq. ?]: from one ancestor,
 $\Pr(Z_T = 0) = P_0(T) = I/(1+I)$ and, given survival,
 $Z_T$ is geometric with success probability $\pi(T) = 1/\mathcal W(T)$,
@@ -129,9 +130,9 @@ def _compute_populations_log_lik_multi_start(
     nor in the module docstring;
     TODO(author): state it.
 
-    Replaces the ragged ``torch.arange(j_min, j_max+1)`` per-element loop with
-    a fixed-width ``n0``-length sum masked by validity conditions, vectorized
-    over ``ns`` via ``jax.vmap`` so the whole function is ``jit``-traceable.
+    The ragged sum over ``j_min..j_max`` is a fixed-width ``n0``-length sum
+    masked by validity conditions, vectorized over ``ns`` via ``jax.vmap``, so
+    the whole function is ``jit``-traceable.
 
     Parameters
     ----------

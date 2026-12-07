@@ -19,46 +19,47 @@ __compile_start = time.perf_counter()
 
 ## Overview
 
-The birth rate $\lambda(\tau)$ and death rate $\mu(\tau)$ of the process vary with calendar time $\tau\in[0,T]$.
+The birth rate $\lambda(\tau)$ and death rate $\mu(\tau)$ of the process vary with calendar time $\tau \in[0,T]$.
 Conditional on at least one individual being alive at the observation time $T$,
 the age of the *spine* individual (the ancestral lineage that survives to $T$)
 has a mixed distribution:
-a density on $(0,T)$ and an atom at $a=T$.
+a density on $(0,T)$ and an atom at $a = T$.
 This notebook shows how the shape of that distribution responds to the shapes of $\lambda$ and $\mu$.
 
 Notation follows the paper:
-$\gamma=\lambda-\mu$,
-$\Lambda(s,e]=\int_s^e\lambda$,
-$M(s,e]=\int_s^e\mu$,
-$\Gamma(s,e]=\Lambda(s,e]-M(s,e]$,
+$\gamma = \lambda - \mu$,
+$\Lambda(s,e] = \int_s^e\lambda$,
+$M(s,e] = \int_s^e\mu$,
+$\Gamma(s,e] = \Lambda(s,e] - M(s,e]$,
 and
 
 $$
-  \mathcal W(b)=e^{\Gamma(0,b]}+\int_0^b\mu(t)\,e^{\Gamma(t,b]}\,dt
-  =1+\int_0^b\lambda(t)\,e^{\Gamma(t,b]}\,dt,
-  \qquad \pi(b)=\frac{1}{\mathcal W(b)}.
+  \mathcal W(b) = e^{\Gamma(0,b]} + \int_0^b\mu(t)\,e^{\Gamma(t,b]}\,dt
+                = 1 + \int_0^b\lambda(t)\,e^{\Gamma(t,b]}\,dt,
+  \qquad
+  \pi(b) = \frac{1}{\mathcal W(b)}.
 $$
 
 ## The densities used
 
-The theorems give the spine density with an exponent $\int_{T-a}^T(\mu\pi+\lambda)$.
-Because $\mathcal W'=\gamma\mathcal W+\mu$,
-that exponent equals $\ln[\pi(T-a)/\pi(T)]+M(T-a,T]$,
+The theorems give the spine density with an exponent $\int_{T-a}^T(\mu\pi + \lambda)$.
+Because $\mathcal W' = \gamma\mathcal W + \mu$,
+that exponent equals $\ln[\pi(T-a)/\pi(T)]+M(T - a,T]$,
 so no integral of $\pi$ is ever needed.
-Writing $L_w(s,e)=\int_s^e w(t)\,e^{\Gamma(t,e]}\,dt$,
-the second form of $\mathcal W$ gives $\mathcal W(T)-\mathcal W(T-a)e^{\Gamma(T-a,T]}=L_\mu(T-a,T)$,
+Writing $L_w(s,e) = \int_s^e w(t)\,e^{\Gamma(t,e]}\,dt$,
+the second form of $\mathcal W$ gives $\mathcal W(T) - \mathcal W(T - a)e^{\Gamma(T-a,T]} = L_\mu(T - a,T)$,
 and the spine density collapses to
 
 $$
-  \Pr(A^*\in da)=\lambda(T-a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T-a,T)\,da,
+  \Pr(A^* \in da) = \lambda(T - a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T - a,T)\,da,
   \qquad
-  \Pr(A^*=T)=\mathcal W(T)\,e^{-\Lambda(0,T]}.
+  \Pr(A^* = T) = \mathcal W(T)\,e^{-\Lambda(0,T]}.
 $$
 
 This form has no subtraction and no division by $\gamma$,
-so the critical case $\lambda\equiv\mu$ needs no special treatment.
+so the critical case $\lambda \equiv \mu$ needs no special treatment.
 The non-spine density is
-$\lambda(T-a)\,\mathcal W(T-a)\,e^{-M(T-a,T]}/L_\lambda(0,T)$.
+$\lambda(T - a)\,\mathcal W(T - a)\,e^{-M(T-a,T]}/L_\lambda(0,T)$.
 The only rate-specific primitive is $L_w$,
 which `bdpinf.models.math_age_densities` evaluates by Gauss--Legendre quadrature
 on each segment between rate breakpoints.
@@ -78,6 +79,9 @@ import pandas as pd
 from IPython.display import display
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart, scenario_row
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
+from bdpinf.analysis import age_density_frame
 from bdpinf.models.math_age_densities import (
     log_nested_w_general,
     non_spine_age_cdf,
@@ -92,8 +96,6 @@ from bdpinf.models.rate_functions import (
     PiecewiseLinearRate,
     RateFunction,
 )
-from bdpinf.visualization import age_density_frame, save_chart, scenario_row
-from bdpinf.visualization.altair_theme import PTOLQUAL
 
 figures_dir = find_project_root() / "figures" / "validation" / "time_varying_rates"
 figures_dir.mkdir(parents=True, exist_ok=True)
@@ -123,17 +125,17 @@ def atom_mass(lam: RateFunction, mu: RateFunction) -> float:
 spine_row = partial(scenario_row, primary="spine", show_secondary=False, ages=AGES)
 ```
 
-In every spine-density panel the atom at $a=T$ is drawn as a point on a stem.
-Its height is the *probability mass* $\Pr(A^*=T)$, not a density,
+In every spine-density panel the atom at $a = T$ is drawn as a point on a stem.
+Its height is the *probability mass* $\Pr(A^* = T)$, not a density,
 so it is comparable with the curve only as a visual cue for "how much mass sits at the oldest possible age".
 
 ## Constant rates: the baseline
 
 For constant rates the spine density is
-$\lambda\mu(e^{-\mu a}-e^{-\lambda a})/(\lambda-\mu)$,
+$\lambda\mu(e^{-\mu a} - e^{-\lambda a})/(\lambda - \mu)$,
 the paper's constant-rate corollary [paper: Corollary ?].
-When $\lambda=\mu$ it is $\lambda^2ae^{-\lambda a}$, a Gamma(2) shape that starts at zero.
-In every case the density is zero at $a=0$,
+When $\lambda = \mu$ it is $\lambda^2ae^{-\lambda a}$, a Gamma(2) shape that starts at zero.
+In every case the density is zero at $a = 0$,
 because the spine individual must have been born *before* the last instant.
 
 ```{python}
@@ -148,17 +150,17 @@ display(fig_constant)
 save_chart(fig_constant, "vtv01_constant_baseline", output_dir=figures_dir)
 ```
 
-At $T=3$ the three modes sit at similar ages ($a\approx1$ to $1.2$),
+At $T = 3$ the three modes sit at similar ages ($a \approx 1$ to $1.2$),
 with the subcritical mode slightly older and flatter.
-The atom at $a=T$ is *not* monotone in $\lambda-\mu$:
+The atom at $a = T$ is *not* monotone in $\lambda - \mu$:
 it is about 0.24 (supercritical), 0.20 (critical) and 0.32 (subcritical) for these parameters.
 Subcritical survivors tend to be old, so more mass sits at the oldest possible age.
 
 ## Linear rates
 
 Now one rate is held constant while the other changes linearly in $\tau$.
-Note the mirroring: a rate that is high near $\tau=T$ affects *young* ages,
-since age and calendar time are related by $a=T-\tau$.
+Note the mirroring: a rate that is high near $\tau = T$ affects *young* ages,
+since age and calendar time are related by $a = T - \tau$.
 
 ```{python}
 fig_linear = spine_row(
@@ -190,9 +192,9 @@ save_chart(fig_linear_both, "vtv01_linear_both", output_dir=figures_dir)
 ## Piecewise-linear rates
 
 Kinks and jumps in the rates appear in the density as kinks and jumps
-at the mirrored ages $a=T-\tau_k$.
-A jump in $\lambda$ at $\tau_k$ is a jump in the density at $a=T-\tau_k$,
-because $\lambda(T-a)$ is a multiplicative factor in both densities.
+at the mirrored ages $a = T - \tau_k$.
+A jump in $\lambda$ at $\tau_k$ is a jump in the density at $a = T - \tau_k$,
+because $\lambda(T - a)$ is a multiplicative factor in both densities.
 A jump in $\mu$ only changes the *slope* of $L_\mu$,
 so the density stays continuous there.
 
@@ -238,7 +240,7 @@ save_chart(fig_piecewise, "vtv01_piecewise_linear", output_dir=figures_dir)
 ## Isolating the effect of shape
 
 The spine density depends on more than the total births $\Lambda(0,T]$.
-Here three birth-rate shapes share the same $\Lambda(0,T]=3$ and the same constant $\mu=0.7$:
+Here three birth-rate shapes share the same $\Lambda(0,T] = 3$ and the same constant $\mu = 0.7$:
 constant, rising and falling.
 
 ```{python}
@@ -277,8 +279,8 @@ print({k: round(atom_mass(*v), 4) for k, v in shapes.items()})
 
 For the "rise then fall" scenario, the non-spine density, the spine density and the
 CDF of a uniformly chosen individual $A^\dagger$,
-whose weights come from the geometric law of $Z_T\mid Z_T\ge1$:
-$w_{A^*}=-\pi(T)\ln\pi(T)/(1-\pi(T))$ and $w_A=1-w_{A^*}$.
+whose weights come from the geometric law of $Z_T \mid Z_T \ge 1$:
+$w_{A^*} = -\pi(T)\ln\pi(T)/(1 - \pi(T))$ and $w_A = 1 - w_{A^*}$.
 
 ```{python}
 lam_k, mu_k = kinked(1.2, 0.3, -0.2), kinked(0.7, 0.15, -0.1)
@@ -345,7 +347,7 @@ save_chart(fig_overlay, "vtv01_age_distributions_one_scenario", output_dir=figur
 
 Three independent checks support the figures above.
 
-1. Total mass: each scenario's spine CDF and non-spine CDF reach 1 at $a=T$
+1. Total mass: each scenario's spine CDF and non-spine CDF reach 1 at $a = T$
    (the spine CDF includes the atom).
 2. For piecewise-constant rates the exact epoch-wise backend (`bdpinf.models.math_nested`)
    agrees with Gauss--Legendre quadrature of the same theorems to $10^{-10}$.
@@ -413,7 +415,7 @@ assert np.allclose(golden["bdpinf"], golden["Wolfram"], rtol=1e-9)
 ```
 
 Both columns agree to about $10^{-14}$:
-the table rebuilds the Wolfram linear-both rates on $T=2.5$ (`AgeDist_LinearBoth.nb`, $a=0.9$).
+the table rebuilds the Wolfram linear-both rates on $T = 2.5$ (`AgeDist_LinearBoth.nb`, $a = 0.9$).
 
 ```{python}
 # | label: compile-time-report

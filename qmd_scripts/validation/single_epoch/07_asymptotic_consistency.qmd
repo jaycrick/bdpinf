@@ -38,6 +38,8 @@ import pandas as pd
 from IPython.display import display
 from itables import show as show_table
 
+from bdpinf._docs_plotting import save_chart
+from bdpinf._docs_plotting.plotting import plot_parameter_consistency
 from bdpinf.analysis.asymptotic_consistency import (
     FittingRunConfig,
     reproduce_replicate,
@@ -49,8 +51,6 @@ from bdpinf.analysis.spike_detection import (
 )
 from bdpinf.analysis.validation_helpers import safe_mean, safe_var
 from bdpinf.utils import format_table_dataframe, json_safe
-from bdpinf.visualization import save_chart
-from bdpinf.visualization.plotting import plot_parameter_consistency
 
 
 class RegimeConfig(TypedDict):
@@ -285,7 +285,7 @@ print(
 
 ## Consistency Plots
 
-Plotted by `plot_parameter_consistency` (`src/bdpinf/visualization/plotting.py`);
+Plotted by `plot_parameter_consistency` (`src/bdpinf/_docs_plotting/plotting.py`);
 the y axes fit the data rather than starting at zero.
 
 ```{python}
