@@ -107,7 +107,7 @@ uv run quarto render
   synthetic data with known ground-truth parameters
 - Exact-event (`simulate_birth_death`, constant or linear rates) and lifespan-at-birth
   simulators, plus survival-conditioned simulation (`simulate_contour_given_survival`,
-  `simulate_survival_splitting`), delegated to `bdsurv` 0.10.1
+  `simulate_survival_splitting`), delegated to `bdsurv` 0.12.0
   and returned as `BirthDeathProcess`
 - Known disasters (`models.disasters.Disasters`: at fixed times each individual
   alive dies with a given probability) in the exact likelihood, the fitters and

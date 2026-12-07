@@ -130,9 +130,9 @@ def _compute_populations_log_lik_multi_start(
     nor in the module docstring;
     TODO(author): state it.
 
-    Replaces the ragged ``torch.arange(j_min, j_max+1)`` per-element loop with
-    a fixed-width ``n0``-length sum masked by validity conditions, vectorized
-    over ``ns`` via ``jax.vmap`` so the whole function is ``jit``-traceable.
+    The ragged sum over ``j_min..j_max`` is a fixed-width ``n0``-length sum
+    masked by validity conditions, vectorized over ``ns`` via ``jax.vmap``, so
+    the whole function is ``jit``-traceable.
 
     Parameters
     ----------
