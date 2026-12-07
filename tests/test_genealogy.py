@@ -1,4 +1,4 @@
-"""Tests for visualization.genealogy: tree plotting."""
+"""Tests for _docs_plotting.genealogy: tree plotting."""
 
 import altair as alt
 import pandas as pd
