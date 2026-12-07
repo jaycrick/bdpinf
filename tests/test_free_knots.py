@@ -412,7 +412,7 @@ def _pinned_job(case: str) -> _Search:
 # some Linux runners.  The log-likelihood of each outcome is a property of its
 # knots, so each is pinned exactly; the better one is the recorded `_PINNED`
 # value, the other is listed here (log-likelihood from the profile fit at
-# those knots: -2280.8327, 2.79 below the better one).
+# those knots: -2280.8327, 2.79 below the better one).  See #22.
 _BRENT_TWO_OUTCOMES = (
     ([20.132153582959376, 50.02414764571339], -2278.041092731567),
     ([20.109787866064057, 49.57838475201913], -2280.83267925422),
