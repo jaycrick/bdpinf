@@ -1078,6 +1078,16 @@ class TestRecordedFits:
                 assert got_cov is None
             else:
                 assert got_cov is not None
+                if np.any(np.diag(np.asarray(pin[key])) < 0):
+                    # Not a covariance: the fit stopped off a stationary point
+                    # (free_knot: score norm 7e-3, min Hessian eigenvalue
+                    # -4e-4, and the knot sits on an observed age, where the
+                    # likelihood has a kink).  The Hessian there changes by 3%
+                    # between macOS and Linux for parameters that agree to
+                    # 1e-12, so only its shape is pinned.
+                    assert got_cov.shape == np.shape(pin[key])
+                    assert np.any(np.diag(got_cov) < 0)
+                    continue
                 np.testing.assert_allclose(got_cov, pin[key], **hessian_tol)
         np.testing.assert_allclose(result.free_values, pin["free_values"], **tol)
         if "history" in pin:

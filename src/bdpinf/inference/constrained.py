@@ -93,7 +93,12 @@ EIG_TOL = 1e-8
 logger = logging.getLogger(__name__)
 
 _MAX_TRIES = 3
-_MAX_ROUNDS = 8
+# SLSQP makes slow, steady progress on an ill-conditioned wall problem: the
+# hard-wall test case needs 7 rounds on macOS and 8 or more on Linux, where
+# CPU rounding changes the path; eight rounds stopped at a residual of 0.3
+# while every round was still improving.  A point that stops improving ends
+# the loop early, so the larger cap costs nothing on converged fits.
+_MAX_ROUNDS = 24
 _MAX_CACHED = 64
 _PERTURB = (0.05, 0.15)
 _POLISH_ITERS = 30

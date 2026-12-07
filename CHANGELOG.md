@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `inference.fitting.fit` and `inference.knots.fit_knots` are deterministic by default: `seed` defaults to `0` (it was `None`, which left the constrained post-step's retry perturbations unseeded), and `fit_knots` gives every inner `fit` call (profile, joint, final and polish fits) its own seed derived from its `seed` and the call's placement.
   Pass `seed=None` for fresh entropy.
+- `inference.constrained.refine_constrained` allows up to 24 solve-polish rounds per start (was 8), so a fit that still improves every round on a slow wall problem reaches verification on every platform instead of stopping at a residual above the tolerance.
 
 ### Removed
 
