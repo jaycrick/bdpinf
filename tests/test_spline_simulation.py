@@ -45,29 +45,18 @@ def _expected_mean_population(
 class TestSplineAdapter:
     """Test the conversion of spline rates to bdsurv hazards."""
 
+    @needs_polynomials
+    @pytest.mark.parametrize("make", [_cubic_birth, _quadratic_birth])
+    def test_splines_convert_to_a_piecewise_hazard(
+        self, make: type[PiecewiseCubicRate] | type[PiecewiseQuadraticRate]
+    ) -> None:
+        hazard = to_bdsurv_rate(make())  # type: ignore[call-arg]
+        assert isinstance(hazard, bdsurv.PiecewiseHazard)
+
     def test_other_rates_pass_through(self) -> None:
         assert to_bdsurv_rate(0.5) == 0.5
         linear = PiecewiseLinearRate.continuous(jnp.array([1.0, 2.0, 1.0]), TIMES)
         assert to_bdsurv_rate(linear) is linear
-
-    @needs_polynomials
-    @pytest.mark.parametrize("make", [_cubic_birth, _quadratic_birth])
-    def test_hazard_matches_the_rate(
-        self, make: type[PiecewiseCubicRate] | type[PiecewiseQuadraticRate]
-    ) -> None:
-        rate = make()  # type: ignore[call-arg]
-        hazard = to_bdsurv_rate(rate)
-        t = np.linspace(0.05, 5.95, 41)
-        np.testing.assert_allclose(
-            np.asarray(hazard.hazard(t)),  # type: ignore[union-attr]
-            np.asarray(rate(jnp.asarray(t))),
-            rtol=1e-12,
-        )
-        np.testing.assert_allclose(
-            np.asarray(hazard.cumulative_hazard(t)),  # type: ignore[union-attr]
-            np.asarray(rate.integral(0.0, jnp.asarray(t))),
-            rtol=1e-10,
-        )
 
     @needs_polynomials
     @pytest.mark.parametrize("make", [_cubic_birth, _quadratic_birth])

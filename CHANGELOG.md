@@ -5,14 +5,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `inference`: independent groups with shared rates.
+  `log_likelihood_rates`, `fit`, `fit_knots`, `profile_likelihood_interval`, `profile_likelihood_curve`, `likelihood_surface` and `fit_bayesian` accept a sequence of `AgeData` and use the sum of the groups' log-likelihoods; groups of one kind are stacked and evaluated in one vectorised pass, so compilation does not grow with the number of groups.
+  New `group_log_likelihoods` (shape `(G,)`) and `FitResult.group_log_likelihoods`.
+  Results for a bare `AgeData` are unchanged.
+
 ### Changed
 
+- `inference.AgeData.from_groups` raises `ValueError` when given several groups with neither `is_ordered=True` nor `spine_ages`; pass a list of `AgeData`, one per group, for one marginalised spine per group.
 - Altair is docs-only: `altair`, `vl-convert-python` and `itables` moved from the runtime dependencies to the `docs` dependency group (included in `dev`).
   All chart code moved from `visualization` to the private package `bdpinf._docs_plotting`, which `import bdpinf` never imports and which carries no stability promise.
 - `analysis`: `age_density_frame` and `rate_frame` (module `analysis.age_density_frames`) return the tidy frames behind the rates-and-age-density panels; they are public and do not need Altair.
 - `analysis.spike_detection.bootstrap_percentile_ci` and the consistency bands of the single-epoch notebooks use `scipy.stats.bootstrap(method="percentile")`; the intervals match the previous resampling loop within Monte Carlo error (`tests/test_bootstrap_equivalence.py`), but individual draws differ for a given seed.
 - `analysis`: recovery-study internals (`has_ages_in_each_epoch`, `extract_alive_ages`, `sample_single_epoch_ages`, `simulate_zero_birth_second_epoch`, `fit_zero_birth_replicate`) are no longer exported from the package; import them from their modules.
   `sample_age_vector`, `fit_replicate` and `sample_nested_ages` in `analysis.asymptotic_consistency` are private.
+
+### Fixed
+
+- `inference.fitting.fit` and `inference.knots.fit_knots` are deterministic by default: `seed` defaults to `0` (it was `None`, which left the constrained post-step's retry perturbations unseeded), and `fit_knots` gives every inner `fit` call (profile, joint, final and polish fits) its own seed derived from its `seed` and the call's placement.
+  Pass `seed=None` for fresh entropy.
+- `inference.constrained.refine_constrained` allows up to 24 solve-polish rounds per start (was 8), so a fit that still improves every round on a slow wall problem reaches verification on every platform instead of stopping at a residual above the tolerance.
 
 ### Removed
 

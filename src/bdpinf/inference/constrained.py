@@ -93,7 +93,12 @@ EIG_TOL = 1e-8
 logger = logging.getLogger(__name__)
 
 _MAX_TRIES = 3
-_MAX_ROUNDS = 8
+# SLSQP makes slow, steady progress on an ill-conditioned wall problem: the
+# hard-wall test case needs 7 rounds on macOS and 8 or more on Linux, where
+# CPU rounding changes the path; eight rounds stopped at a residual of 0.3
+# while every round was still improving.  A point that stops improving ends
+# the loop early, so the larger cap costs nothing on converged fits.
+_MAX_ROUNDS = 24
 _MAX_CACHED = 64
 _PERTURB = (0.05, 0.15)
 _POLISH_ITERS = 30
@@ -163,6 +168,8 @@ def verify_kkt(  # noqa: PLR0913  # the problem data and the tolerances
     eig_tol: float = EIG_TOL,
 ) -> KKTReport:
     r"""Check the KKT conditions of $\min f$ subject to $c \ge 0$ at a point.
+
+    The conditions are those of Nocedal and Wright (2006), chapter 12.
 
     Parameters
     ----------
@@ -689,11 +696,12 @@ def check_point(
     return report, labels, value, bool(report.active)
 
 
-def _one_try(  # noqa: PLR0917  # one start of the driver
+def _one_try(
     wall: WallConstraints,
     nll_grad: NllGrad,
     hessian: Hessian,
     start: NDArray[np.float64],
+    *,
     tries: int,
     grad_tol: float,
     penalty: float,
@@ -769,7 +777,14 @@ def refine_constrained(  # solver inputs and tolerances
     for tries, start in enumerate(starts[:max_tries], start=1):
         try:
             outcome = _one_try(
-                wall, nll_grad, hessian, start, tries, grad_tol, penalty, finite
+                wall,
+                nll_grad,
+                hessian,
+                start,
+                tries=tries,
+                grad_tol=grad_tol,
+                penalty=penalty,
+                finite=finite,
             )
         except (ValueError, FloatingPointError, np.linalg.LinAlgError) as exc:
             logger.warning("constrained try %d failed: %s", tries, exc)

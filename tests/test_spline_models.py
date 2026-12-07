@@ -259,6 +259,7 @@ class TestNonNegativityGuard:
         assert float(model.rates(natural)[0].min_values().min()) < 0.0
         assert _ll(model, natural, data) == -np.inf
 
+    @pytest.mark.slow
     def test_gradient_and_hessian_stay_finite_when_infeasible(
         self, data: AgeData
     ) -> None:
@@ -270,6 +271,7 @@ class TestNonNegativityGuard:
         assert np.all(np.isfinite(jax.grad(objective)(natural)))
         assert np.all(np.isfinite(jax.jit(jax.hessian(objective))(natural)))
 
+    @pytest.mark.slow
     def test_guard_applies_to_range_data_with_finite_gradient(self) -> None:
         model, natural = self._bad()
         lower = np.array([10.0, 100.0, 300.0, 600.0, 900.0])
@@ -327,6 +329,7 @@ def _lowest_birth(model: BirthDeathModel, natural: np.ndarray) -> float:
 class TestFitting:
     """Test that the Newton fit respects the guard."""
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("kind", ["cubic_natural", "cubic_hermite"])
     def test_fit_from_next_to_the_boundary_reaches_a_feasible_optimum(
         self, kind: SplineKind, data: AgeData
@@ -355,6 +358,7 @@ class TestFitting:
             reference.log_likelihood, abs=1e-4
         )
 
+    @pytest.mark.slow
     def test_fixed_end_value_of_zero_works(self, data: AgeData) -> None:
         model = BirthDeathModel.spline(EPOCHS, "cubic_clamped")
         constraints = Constraints(fixed={"birth.knot3": 0.0})

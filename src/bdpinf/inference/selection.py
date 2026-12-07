@@ -28,8 +28,9 @@ Choosing the knot cost ``c``
 * ``c = 2.0`` to ``2.5``: a coarse grid of knot locations.
 
 These are guidance, not derived constants.
-Friedman (1991, MARS) charges about three degrees of freedom per knot *in
-addition to* the coefficient (about 4 in the units of ``knot_cost``).
+Friedman (1991, MARS; ``docs/references.bib``) charges about three degrees
+of freedom per knot *in addition to* the coefficient (about 4 in the units of
+``knot_cost``).
 A specific constant from Spiriti et al. (free-knot splines) is not verified
 here and is not claimed.
 
@@ -80,6 +81,8 @@ def effective_df(p_rates: int, n_knots: int, knot_cost: float = 3.0) -> float:
 
 def information_criteria(log_lik: float, n: int, df: float) -> dict[str, float | bool]:
     """AIC, AICc and BIC from a log-likelihood, sample size and ``df``.
+
+    AIC: Akaike (1974); BIC: Schwarz (1978); AICc: Hurvich and Tsai (1989).
 
     The likelihood form is used: ``-2 * log_lik`` replaces ``n ln(RSS/n)``.
     ``aic = -2 ll + 2 df``; ``bic = -2 ll + ln(n) df``;
