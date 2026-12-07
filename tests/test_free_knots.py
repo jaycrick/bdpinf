@@ -121,6 +121,7 @@ class TestFreeKnots:
             rtol=1e-10,
         )
 
+    @pytest.mark.slow
     def test_gradient_wrt_knot_is_finite(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_linear(FreeKnots(1, _T))
         base = np.array(model.constant_natural(0.05, 0.02))
@@ -158,6 +159,7 @@ class TestFitKnots:
         result = fit_knots(data, model, seed=0)
         assert 60.0 <= result.knot_times[0] <= 90.0
 
+    @pytest.mark.slow
     def test_beats_fixed_wrong_knot(self, data: AgeData) -> None:
         wrong = fit(data, BirthDeathModel.piecewise_constant([80.0, _T]))
         free = fit_knots(
@@ -165,6 +167,7 @@ class TestFitKnots:
         )
         assert free.log_likelihood > wrong.log_likelihood
 
+    @pytest.mark.slow
     def test_two_knots_sorted(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_constant(FreeKnots(2, _T))
         result = fit_knots(data, model, n_candidates=16, seed=0)
@@ -200,6 +203,7 @@ class TestKnotMethods:
         assert parallel.method == serial.method
         assert parallel.log_likelihood == pytest.approx(serial.log_likelihood, abs=1e-4)
 
+    @pytest.mark.slow
     def test_fixed_knot_is_left_out_of_the_search(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_constant(
             FreeKnots(2, _T, bounds=[(10.0, 80.0), (80.0, 99.0)])
@@ -301,6 +305,7 @@ class TestMinSpacing:
         for found in result.method_results.values():
             assert np.all(_gaps(found.knot_times) >= spacing - 1e-6)
 
+    @pytest.mark.slow
     def test_binding_spacing(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_constant(
             FreeKnots(2, _T, bounds=(5.0, 95.0), min_spacing=60.0)

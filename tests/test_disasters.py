@@ -237,6 +237,7 @@ class TestDisasters:
         with_rates.disasters = None
         assert value != pytest.approx(float(with_rates.log_likelihood()))
 
+    @pytest.mark.slow
     def test_population_mean_matches_simulation(self) -> None:
         # E[Z_T] = exp(Gamma(0, T]) with the atoms; Gillespie with disasters.
         n = 1500
@@ -261,6 +262,7 @@ class TestDisasters:
         se = math.sqrt(p0 * (1 - p0) / n)
         assert abs(np.mean(sizes == 0) - p0) < 4 * se
 
+    @pytest.mark.slow
     def test_range_edges_on_a_disaster_age(self) -> None:
         # Both age CDFs are continuous at a disaster, so a range edge exactly
         # on a disaster age must give the masses of the edge moved off it.
