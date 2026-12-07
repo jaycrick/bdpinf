@@ -367,7 +367,9 @@ Take groups $g = 1, \dots, G$ with data $D_g$, and let $\theta$ be the model par
 Write $\ell_1(\theta; D)$ for the log-likelihood of a single `AgeData`, as derived above.
 The log-likelihood of the groups is
 
-$$\ell(\theta; D_1, \dots, D_G) = \sum_{g=1}^{G} \ell_1(\theta; D_g).$$
+$$
+  \ell(\theta; D_1, \dots, D_G) = \sum_{g=1}^{G} \ell_1(\theta; D_g).
+$$
 
 Each term is the single-dataset likelihood unchanged, and has its own
 
