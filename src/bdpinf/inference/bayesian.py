@@ -41,10 +41,14 @@ from numpyro.infer import MCMC, NUTS
 
 from bdpinf.inference.constraints import CompiledConstraints, Constraints
 from bdpinf.inference.fitting import FitResult
-from bdpinf.inference.likelihood import AgeData, log_likelihood_rates
+from bdpinf.inference.likelihood import (
+    AgeData,
+    as_groups,
+    check_groups_conditioning,
+    log_likelihood_rates,
+)
 from bdpinf.inference.rate_models import BirthDeathModel
 from bdpinf.models.math_general import DEFAULT_NODES
-from bdpinf.models.math_populations import check_conditioning
 
 __all__ = [
     "BayesianMCMCConfig",
@@ -515,7 +519,7 @@ class _ModelData:
 class _LikelihoodModel:
     """Callable NumPyro model for MCMC chains."""
 
-    data: _ModelData
+    data: tuple[_ModelData, ...]
     model: BirthDeathModel
     compiled: CompiledConstraints
     prior_locs: NDArray[np.float64]  # [n_free]
@@ -546,7 +550,7 @@ class _LikelihoodModel:
             )
         birth, death = self.model.rates(self.compiled.expand(free))
         log_lik = log_likelihood_rates(
-            self.data.to_age_data(),
+            [g.to_age_data() for g in self.data],
             birth,
             death,
             condition_on_survival=self.condition_on_survival,
@@ -565,6 +569,7 @@ def _run_nuts(
 ) -> MCMC:
     """Configure and run NumPyro NUTS, returning the fitted MCMC object."""
     rng_key = jax.random.PRNGKey(rng_seed if rng_seed is not None else 0)
+    # The No-U-Turn Sampler of Hoffman and Gelman (2014), as in NumPyro.
     nuts_kernel = NUTS(
         model,
         target_accept_prob=mcmc_config.target_accept_prob,
@@ -594,7 +599,7 @@ def _run_nuts(
 
 
 def fit_bayesian(
-    data: AgeData,
+    data: AgeData | Sequence[AgeData],
     model: BirthDeathModel,
     *,
     constraints: Constraints | None = None,
@@ -609,8 +614,13 @@ def fit_bayesian(
 
     Parameters
     ----------
-    data : AgeData
-        Observed ages.
+    data : AgeData | Sequence[AgeData]
+        Observed ages, or a sequence of independent groups (a list or a tuple
+        of :class:`AgeData`) that share the rates, disasters and observation
+        window.
+        The likelihood factor is the sum of the groups' log-likelihoods;
+        priors, sampler settings and outputs do not depend on the number of
+        groups.
     model : BirthDeathModel
         Parametric family for the rates, on the same observation window.
     constraints : Constraints, optional
@@ -628,7 +638,7 @@ def fit_bayesian(
         Seed for the JAX PRNG.
     condition_on_survival : bool
         Condition the population-count term on non-extinction.
-        Only defined for ``data.initial_population == 1``;
+        Only defined for ``initial_population == 1`` in every group;
         pass ``False`` for more than one initial individual.
     n_nodes : int
         Gauss-Legendre nodes for non-piecewise-constant rates.
@@ -649,30 +659,36 @@ def fit_bayesian(
     ValueError
         For an unknown-spine marginal with ``initial_population > 1``,
         ``condition_on_survival=True`` with ``initial_population > 1``,
-        an invalid constraint, or a mismatched prior.
+        an invalid constraint, a mismatched prior, an empty sequence, an element
+        that is not an :class:`AgeData`, or groups whose observation times differ
+        from each other or from the model's (the message names the group).
 
     """
-    check_conditioning(data.initial_population, condition_on_survival)
+    groups = as_groups(data)
+    check_groups_conditioning(groups, condition_on_survival)
     mcmc = mcmc or BayesianMCMCConfig()
     prior = prior or BayesianPriorConfig()
-    if data.initial_population <= 0:
-        msg = "initial_population must be a positive integer"
-        raise ValueError(msg)
-    if data.initial_population > 1 and data.use_unknown_spine:
-        msg = (
-            "Unknown-spine marginal is not supported for initial_population > 1. "
-            "Provide explicit spine_ages or use is_ordered=True."
-        )
-        raise ValueError(msg)
-    if abs(model.end_time - data.end_time) > 1e-9 * max(1.0, data.end_time):
-        msg = "Model window does not match the data observation time."
-        raise ValueError(msg)
+    for index, group in enumerate(groups):
+        which = f"Group {index}: " if len(groups) > 1 else ""
+        if group.initial_population <= 0:
+            msg = f"{which}initial_population must be a positive integer"
+            raise ValueError(msg)
+        if group.initial_population > 1 and group.use_unknown_spine:
+            msg = (
+                f"{which}Unknown-spine marginal is not supported for "
+                "initial_population > 1. "
+                "Provide explicit spine_ages or use is_ordered=True."
+            )
+            raise ValueError(msg)
+        if abs(model.end_time - group.end_time) > 1e-9 * max(1.0, group.end_time):
+            msg = f"{which}Model window does not match the data observation time."
+            raise ValueError(msg)
 
     compiled = (constraints or Constraints()).compile(model.params)
     locs, scales = prior.resolve(model)
     exp_slots, exp_means = prior.resolve_exponential(model, compiled)
     likelihood_model = _LikelihoodModel(
-        data=_ModelData.from_age_data(data),
+        data=tuple(_ModelData.from_age_data(g) for g in groups),
         model=model,
         compiled=compiled,
         prior_locs=locs[compiled.free_indices],

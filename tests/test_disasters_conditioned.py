@@ -161,6 +161,7 @@ class TestDisastersConditioned:
         if continuous.size > 20:
             assert _ks_against_theory(continuous, spine=True) > 1e-3
 
+    @pytest.mark.slow
     def test_population_sampler_uses_disaster_survival(self) -> None:
         rng = np.random.default_rng(1)
         n = 2000

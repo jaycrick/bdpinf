@@ -23,7 +23,7 @@ jobs:
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
       - name: Tests with coverage
-        run: uv run pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=86
+        run: uv run pytest --durations=20 --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=86
 
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
@@ -31,3 +31,19 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+
+  slow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --group dev --frozen
+
+      # Two workers: each JAX process peaks near 2 GB, well inside 16 GB.
+      - name: Slow tests
+        run: uv run pytest -m slow -n 2 --durations=20
