@@ -1,7 +1,9 @@
 r"""Age densities of a birth-death process with time-varying rates.
 
 Implements the general-rate results of the paper (the spine, non-spine and
-uniformly chosen individual's age theorems, [paper: Theorems ?]) for any pair
+uniformly chosen individual's age theorems of the paper;
+REF?: the theorem numbers are unresolved, and the single-epoch case is
+Kück and Schuhmacher (2018), whose equation (3.6) is also unverified) for any pair
 of :class:`~bdpinf.models.rate_functions.RateFunction` objects.
 
 Notation: $\gamma = \lambda - \mu$,
