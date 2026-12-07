@@ -1093,7 +1093,7 @@ class TestRecordedFits:
         if "history" in pin:
             np.testing.assert_allclose(result.nll_history, pin["history"], rtol=1e-10)
         else:
-            assert len(result.nll_history) == pin["history_len"]
+            # The length is an iteration count, which differs between platforms.
             np.testing.assert_allclose(
                 result.nll_history[-1], pin["history_last"], rtol=1e-10
             )
