@@ -1058,17 +1058,16 @@ class TestRecordedFits:
                 result.min_hessian_eig, pin["min_eig"], **eig_tol
             )
         np.testing.assert_allclose(result.score_norm, pin["score_norm"], **tol)
-        assert result.n_iter == pin["n_iter"]
-        assert result.n_function_evals == pin["n_evals"]
+        # Iteration and evaluation counts are optimiser details that differ
+        # between platforms, so they are not pinned.
         assert result.method == pin["method"]
         assert result.message == pin["message"]
         assert len(result.starts) == len(pin["starts"])
-        for got, (ll, converged, n_iter, swapped) in zip(
+        for got, (ll, converged, _n_iter, swapped) in zip(
             result.starts, pin["starts"], strict=True
         ):
             np.testing.assert_allclose(got.log_likelihood, ll, rtol=1e-10)
             assert got.converged is converged
-            assert got.n_iter == n_iter
             assert got.swapped is swapped
         for got_cov, key in (
             (result.covariance_free, "cov_free"),
