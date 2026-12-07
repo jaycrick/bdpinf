@@ -25,18 +25,18 @@ Naive direct simulation wastes
 most trajectories because they hit the absorbing state $Z_t = 0$ long before $T$.
 
 Multilevel splitting introduces times
-$0=t_0<t_1<\dots<t_K=T$, estimates each conditional probability
-$P(\tau>t_k\mid\tau>t_{k-1})$, and multiplies them:
+$0 = t_0 < t_1 < \dots < t_K = T$, estimates each conditional probability
+$P(\tau > t_k \mid \tau > t_{k-1})$, and multiplies them:
 
 $$
-  \widehat{P}(\tau>T)=\prod_{k=1}^{K}\widehat{p}_k,
+  \widehat{P}(\tau > T) = \prod_{k=1}^{K}\widehat{p}_k,
   \qquad
-  \widehat{p}_k=\frac{\#\{\text{survivors at }t_k\}}{N}.
+  \widehat{p}_k = \frac{\#\{\text{survivors at }t_k\}}{N}.
 $$
 
 Resampling survivors at each level concentrates computation on rare surviving lineages.
 `bdsurv` uses the levels to return conditioned trees rather than a survival-probability estimate;
-for the exact $P(\tau>T)$, use `bdpinf.models.math_extinction.calculate_extinction_pr`.
+for the exact $P(\tau > T)$, use `bdpinf.models.math_extinction.calculate_extinction_pr`.
 See `bdsurv`'s `docs/splitting.md` for the full derivation.
 
 The simulator comes from [`bdsurv`](https://github.com/jaycrick/bdsurv); the Altair

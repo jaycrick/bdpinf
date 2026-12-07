@@ -36,10 +36,10 @@ import pandas as pd
 from IPython.display import display
 
 from bdpinf import find_project_root
-from bdpinf.analysis import build_hist_bins, iqr_plotting_subset
-from bdpinf.inference import load_recovery_results
 from bdpinf._docs_plotting import save_chart
 from bdpinf._docs_plotting.altair_theme import PTOLQUAL
+from bdpinf.analysis import build_hist_bins, iqr_plotting_subset
+from bdpinf.inference import load_recovery_results
 
 figures_dir = find_project_root() / "figures" / "validation" / "single_epoch"
 figures_dir.mkdir(parents=True, exist_ok=True)
@@ -79,28 +79,21 @@ positions), the age-component likelihood is
 
 $$
   L_{\text{ages}}(\lambda, \mu)
-  = \frac{1}{n}\sum_{k=1}^n
-  \left[
-  g(x_k; \lambda, \mu)
-  \prod_{i\neq k} f(x_i; \lambda, \mu)
-  \right].
+  = \frac{1}{n}\sum_{k=1}^n \left[ g(x_k; \lambda, \mu) \prod_{i \neq k} f(x_i; \lambda, \mu) \right].
 $$
 
 Equivalent log form:
 
 $$
   \ell_{\text{ages}}(\lambda, \mu)
-  = \sum_{i=1}^n \log f(x_i; \lambda, \mu)
-  - \log n
-  + \log\!\left(\sum_{k=1}^n
-  \exp\!\big(\log g(x_k; \lambda, \mu)-\log f(x_k; \lambda, \mu)\big)
-  \right).
+  = \sum_{i=1}^n \log f(x_i; \lambda, \mu) - \log n
+    + \log\!\left( \sum_{k=1}^n \exp\!\big(\log g(x_k; \lambda, \mu) - \log f(x_k; \lambda, \mu)\big) \right).
 $$
 
 For numerical stability, define
 
 $$
-  a_k = \log g(x_k; \lambda, \mu)-\log f(x_k; \lambda, \mu),
+  a_k = \log g(x_k; \lambda, \mu) - \log f(x_k; \lambda, \mu),
 $$
 
 and compute the inner term with log-sum-exp:
@@ -112,9 +105,8 @@ $$
 The full objective adds the population term:
 
 $$
-  \ell(\lambda, \mu)
-  = \log P_n(T\mid \lambda,\mu)
-  + \ell_{\text{ages}}(\lambda,\mu).
+  \ell(\lambda, \mu) = \log P_n(T \mid \lambda,\mu)
+                       + \ell_{\text{ages}}(\lambda,\mu).
 $$
 
 ## Fit Summary

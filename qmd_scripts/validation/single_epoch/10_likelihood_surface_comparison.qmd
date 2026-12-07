@@ -38,12 +38,12 @@ import pandas as pd
 from IPython.display import display
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart
 from bdpinf.models.math_nested import (
     nested_terms,
     non_spine_log_density,
     spine_log_density,
 )
-from bdpinf._docs_plotting import save_chart
 
 figures_dir = find_project_root() / "figures" / "validation" / "single_epoch"
 figures_dir.mkdir(parents=True, exist_ok=True)
