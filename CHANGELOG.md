@@ -5,8 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `inference`: independent groups with shared rates.
+  `log_likelihood_rates`, `fit`, `fit_knots`, `profile_likelihood_interval`, `profile_likelihood_curve`, `likelihood_surface` and `fit_bayesian` accept a sequence of `AgeData` and use the sum of the groups' log-likelihoods; groups of one kind are stacked and evaluated in one vectorised pass, so compilation does not grow with the number of groups.
+  New `group_log_likelihoods` (shape `(G,)`) and `FitResult.group_log_likelihoods`.
+  Results for a bare `AgeData` are unchanged.
+
 ### Changed
 
+- `inference.AgeData.from_groups` raises `ValueError` when given several groups with neither `is_ordered=True` nor `spine_ages`; pass a list of `AgeData`, one per group, for one marginalised spine per group.
 - Altair is docs-only: `altair`, `vl-convert-python` and `itables` moved from the runtime dependencies to the `docs` dependency group (included in `dev`).
   All chart code moved from `visualization` to the private package `bdpinf._docs_plotting`, which `import bdpinf` never imports and which carries no stability promise.
 - `analysis`: `age_density_frame` and `rate_frame` (module `analysis.age_density_frames`) return the tidy frames behind the rates-and-age-density panels; they are public and do not need Altair.
