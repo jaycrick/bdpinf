@@ -82,7 +82,9 @@ of one corpus, each with its own spine) are fitted together by passing a list of
 ```python
 groups = [AgeData.from_groups([ages], end_time=500.0) for ages in (ages_a, ages_b)]
 joint = fit(groups, BirthDeathModel.piecewise_constant([500.0]))
-print(joint.group_log_likelihoods)  # one entry per group, summing to joint.log_likelihood
+print(
+    joint.group_log_likelihoods
+)  # one entry per group, summing to joint.log_likelihood
 ```
 
 Render the research-notebook site (notebooks live under `qmd_scripts/`; output
