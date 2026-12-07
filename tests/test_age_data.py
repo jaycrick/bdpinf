@@ -120,6 +120,7 @@ class TestPadding:
             PiecewiseLinearRate.continuous(v[3:], times),
         )
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("with_spine", [False, True])
     def test_value_and_gradient_match(self, with_spine: bool) -> None:
         ages = jnp.append(_AGES, 2.5) if with_spine else _AGES

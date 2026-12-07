@@ -7,7 +7,8 @@ $\mathcal W(T) = e^{\Gamma(0,T]}(1 + I(T))$ and $\pi(T) = 1/\mathcal W(T)$.
 $I(T) = P_0(T)/(1 - P_0(T))$ is the odds of extinction by $T$,
 so $\Pr(Z_T = 0) = I(T) / (1 + I(T))$.
 Extinction is almost sure as $T \to \infty$ iff $I(\infty)$ diverges
-(Kendall's criterion, Kendall (1948); see ``bibliography.bib``).
+(Kendall's criterion, Kendall (1948); see ``docs/references.bib``;
+REF?: the equation number of $P_0 = I/(1+I)$ in Kendall (1948) is not verified).
 
 The epoch-wise closed forms live in :mod:`bdpinf.models.math_nested`
 (:func:`~bdpinf.models.math_nested.log_extinction_and_survival_pr` gives

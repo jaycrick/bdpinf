@@ -49,6 +49,7 @@ def _data() -> AgeData:
 
 
 class TestDeterminism:
+    @pytest.mark.slow
     def test_fit_seeds_the_constrained_post_step(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -76,6 +77,7 @@ class TestDeterminism:
         assert first.log_likelihood == second.log_likelihood
         assert first.params == second.params
 
+    @pytest.mark.slow
     def test_fit_knots_seeds_every_inner_fit(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

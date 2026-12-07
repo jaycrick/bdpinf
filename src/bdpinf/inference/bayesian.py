@@ -569,6 +569,7 @@ def _run_nuts(
 ) -> MCMC:
     """Configure and run NumPyro NUTS, returning the fitted MCMC object."""
     rng_key = jax.random.PRNGKey(rng_seed if rng_seed is not None else 0)
+    # The No-U-Turn Sampler of Hoffman and Gelman (2014), as in NumPyro.
     nuts_kernel = NUTS(
         model,
         target_accept_prob=mcmc_config.target_accept_prob,

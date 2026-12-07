@@ -220,6 +220,7 @@ class TestMultiGroup:
     # rtol 1e-10 is the spec's.  Quadrature nodes and terms are identical for
     # grouped and single evaluation, so differences are summation order,
     # about 1e-15 relative; derivatives of ~1e2 terms stay below 1e-12.
+    @pytest.mark.slow
     @pytest.mark.parametrize("fixture", ["A", "B"])
     def test_sum(self, fixture: str) -> None:
         if fixture == "A":
@@ -251,6 +252,7 @@ class TestMultiGroup:
     # stacked-and-padded path may take different steps, so estimates agree to
     # rtol 1e-5 and knot times to 1e-2 time units (range 50); the optimum value
     # is flat in the estimate (second order), so rtol 1e-9.
+    @pytest.mark.slow
     def test_one_group_equals_bare(self, monkeypatch: pytest.MonkeyPatch) -> None:
         bare = _exact_groups(6)[0]
         model = _model_b()
@@ -386,6 +388,7 @@ class TestMultiGroup:
     # The tolerance is 4, twice the worst case.
     # A smaller jump (0.02 -> 0.10, death 0.02) was not identifiable: the
     # profile mode sat at 40 for the seed used.
+    @pytest.mark.slow
     def test_knot_recovery(self) -> None:
         groups, model = _knot_fixture()
         found = fit_knots(groups, model, seed=0)  # type: ignore[arg-type]
@@ -457,6 +460,7 @@ class TestMultiGroup:
     # 10. Bayesian -----------------------------------------------------------
     # The potential energy is an evaluation of identical terms: rtol 1e-10.
     # The chain only has to run (5 + 5 draws, one chain, finite output).
+    @pytest.mark.slow
     def test_bayesian_potential(self, monkeypatch: pytest.MonkeyPatch) -> None:
         groups = list(_exact_groups(6))
         model = _model_b()
@@ -503,6 +507,7 @@ class TestMultiGroup:
     # Eager ``build`` calls (starting values, the result object) are the same
     # for any G.
     # G = 2 and G = 12 have unequal sizes; compare the counts, not their value.
+    @pytest.mark.slow
     def test_compilation_count_is_independent_of_group_count(self) -> None:
         ordered = _populations(
             *_linear_rates_plain(), 12, first_seed=300, sizes=(3, 14)

@@ -169,6 +169,8 @@ def verify_kkt(  # noqa: PLR0913  # the problem data and the tolerances
 ) -> KKTReport:
     r"""Check the KKT conditions of $\min f$ subject to $c \ge 0$ at a point.
 
+    The conditions are those of Nocedal and Wright (2006), chapter 12.
+
     Parameters
     ----------
     grad, hess : NDArray
@@ -694,11 +696,12 @@ def check_point(
     return report, labels, value, bool(report.active)
 
 
-def _one_try(  # noqa: PLR0917  # one start of the driver
+def _one_try(
     wall: WallConstraints,
     nll_grad: NllGrad,
     hessian: Hessian,
     start: NDArray[np.float64],
+    *,
     tries: int,
     grad_tol: float,
     penalty: float,
@@ -774,7 +777,14 @@ def refine_constrained(  # solver inputs and tolerances
     for tries, start in enumerate(starts[:max_tries], start=1):
         try:
             outcome = _one_try(
-                wall, nll_grad, hessian, start, tries, grad_tol, penalty, finite
+                wall,
+                nll_grad,
+                hessian,
+                start,
+                tries=tries,
+                grad_tol=grad_tol,
+                penalty=penalty,
+                finite=finite,
             )
         except (ValueError, FloatingPointError, np.linalg.LinAlgError) as exc:
             logger.warning("constrained try %d failed: %s", tries, exc)

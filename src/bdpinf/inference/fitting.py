@@ -340,6 +340,7 @@ def _growth_rate_root(n_bar: float, lam: float, horizon: float) -> float | None:
     if score(edge) > 0:
         return None
     lower, upper = (1e-12, edge) if direction > 0 else (edge, -1e-12)
+    # Brent (1973), chapter 4 (root finding with guaranteed convergence).
     return scipy.optimize.brentq(score, lower, upper)
 
 
@@ -999,7 +1000,65 @@ class _GuardState:
         return () if self.outcome is None else self.outcome.labels
 
 
-def _wall_step(  # noqa: C901, PLR0911  # a chain of early exits
+def _wall_margin(wall: WallConstraints, x: NDArray[np.float64]) -> float | None:
+    """Smallest scaled margin of ``wall`` at ``x`` (``None`` if it fails)."""
+    try:
+        return float(np.min(wall(x)))
+    except Exception:  # the post-step must never break a fit
+        logger.warning("non-negativity margins failed", exc_info=True)
+        return None
+
+
+def _refine_on_wall(
+    problem: _Problem,
+    wall: WallConstraints,
+    best: _RunOutcome,
+    outcomes: list[_RunOutcome],
+    seed: int | None,
+) -> ConstrainedOutcome | None:
+    """Constrained solve from ``best`` and the other starts (``None`` on failure)."""
+
+    def nll_grad(x: NDArray[np.float64]) -> tuple[float, NDArray[np.float64]]:
+        value, grad = problem.value_and_grad(jnp.asarray(x))
+        if float(value) >= _PENALTY:
+            return _PENALTY, np.zeros(len(x))
+        return float(value), np.asarray(grad, dtype=np.float64)
+
+    def hessian(x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return np.asarray(problem.hessian(jnp.asarray(x)), dtype=np.float64)
+
+    extra = [o.x for o in sorted(outcomes, key=lambda o: o.nll) if o is not best]
+    try:
+        return refine_constrained(
+            wall,
+            nll_grad,
+            hessian,
+            best.x,
+            grad_tol=problem.grad_tol,
+            penalty=_PENALTY,
+            extra_starts=extra,
+            seed=seed,
+        )
+    except Exception:  # the post-step must never break a fit
+        logger.warning(
+            "constrained post-step failed; keeping the plain result", exc_info=True
+        )
+        return None
+
+
+def _accepts_refinement(
+    result: ConstrainedOutcome, best: _RunOutcome, margin_now: float
+) -> bool:
+    """Whether the constrained ``result`` may replace the plain ``best`` start."""
+    plain_ok = best.nll < _PENALTY and margin_now >= 0
+    if not plain_ok:
+        return True
+    if result.nll > best.nll + 1e-6:
+        return False
+    return result.verified or result.nll <= best.nll - 1e-6
+
+
+def _wall_step(
     problem: _Problem,
     model: BirthDeathModel,
     natural: NDArray[np.float64],
@@ -1018,53 +1077,19 @@ def _wall_step(  # noqa: C901, PLR0911  # a chain of early exits
     ``best``'s minus 1e-6, or ``best`` is infeasible; it replaces an unverified
     plain result only if it is also better by 1e-6.
     """
-    compiled = problem.compiled
     wall: WallConstraints | None = wall_constraints(
-        model, compiled, natural, bound_log=_BOUNDARY_LOG_RATE
+        model, problem.compiled, natural, bound_log=_BOUNDARY_LOG_RATE
     )
     if wall is None:
         return _GuardState()
-    try:
-        margin_now = float(np.min(wall(best.x)))
-    except Exception:  # the post-step must never break a fit
-        logger.warning("non-negativity margins failed", exc_info=True)
+    margin_now = _wall_margin(wall, best.x)
+    if margin_now is None:
         return _GuardState()
     at_guard = margin_now <= ACTIVE_TOL
     if not run or (converged and not at_guard):
         return _GuardState(at_guard=at_guard)
-
-    def nll_grad(x: NDArray[np.float64]) -> tuple[float, NDArray[np.float64]]:
-        value, grad = problem.value_and_grad(jnp.asarray(x))
-        if float(value) >= _PENALTY:
-            return _PENALTY, np.zeros(len(x))
-        return float(value), np.asarray(grad, dtype=np.float64)
-
-    def hessian(x: NDArray[np.float64]) -> NDArray[np.float64]:
-        return np.asarray(problem.hessian(jnp.asarray(x)), dtype=np.float64)
-
-    extra = [o.x for o in sorted(outcomes, key=lambda o: o.nll) if o is not best]
-    try:
-        result = refine_constrained(
-            wall,
-            nll_grad,
-            hessian,
-            best.x,
-            grad_tol=problem.grad_tol,
-            penalty=_PENALTY,
-            extra_starts=extra,
-            seed=seed,
-        )
-    except Exception:  # the post-step must never break a fit
-        logger.warning(
-            "constrained post-step failed; keeping the plain result", exc_info=True
-        )
-        return _GuardState(at_guard=at_guard)
-    if result is None:
-        return _GuardState(at_guard=at_guard)
-    plain_ok = best.nll < _PENALTY and margin_now >= 0
-    if plain_ok and result.nll > best.nll + 1e-6:
-        return _GuardState(at_guard=at_guard)
-    if plain_ok and not result.verified and result.nll > best.nll - 1e-6:
+    result = _refine_on_wall(problem, wall, best, outcomes, seed)
+    if result is None or not _accepts_refinement(result, best, margin_now):
         return _GuardState(at_guard=at_guard)
     refined = _RunOutcome(
         x=result.x,
