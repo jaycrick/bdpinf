@@ -478,6 +478,7 @@ class _KnotSearch:
         for a, b in self.intervals(low, high):
             if not b > a:
                 continue
+            # Brent (1973), chapter 5 (bounded minimisation without derivatives).
             step = scipy.optimize.minimize_scalar(
                 fun, bounds=(a, b), method="bounded", options={"xatol": xatol}
             )
@@ -650,6 +651,7 @@ class _KnotSearch:
                 message="The balance properties of Sobol",
                 category=UserWarning,
             )
+            # Storn and Price (1997).
             scipy.optimize.differential_evolution(
                 lambda t: -self.profile(t),
                 self.ranges,
@@ -820,7 +822,7 @@ def _polished(
     return chosen
 
 
-def fit_knots(  # noqa: PLR0913
+def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword options
     data: AgeData | Sequence[AgeData],
     model: BirthDeathModel,
     *,
