@@ -90,8 +90,9 @@ from bdpinf.models.rate_functions import (
     PiecewiseLinearRate,
     RateFunction,
 )
-from bdpinf.visualization import age_density_frame, save_chart, scenario_row
-from bdpinf.visualization.altair_theme import PTOLQUAL
+from bdpinf._docs_plotting import save_chart, scenario_row
+from bdpinf.analysis import age_density_frame
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 
 figures_dir = find_project_root() / "figures" / "validation" / "time_varying_rates"
 figures_dir.mkdir(parents=True, exist_ok=True)

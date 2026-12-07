@@ -5,6 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Altair is docs-only: `altair`, `vl-convert-python` and `itables` moved from the runtime dependencies to the `docs` dependency group (included in `dev`).
+  All chart code moved from `visualization` to the private package `bdpinf._docs_plotting`, which `import bdpinf` never imports and which carries no stability promise.
+- `analysis`: `age_density_frame` and `rate_frame` (module `analysis.age_density_frames`) return the tidy frames behind the rates-and-age-density panels; they are public and do not need Altair.
+- `analysis.spike_detection.bootstrap_percentile_ci` and the consistency bands of the single-epoch notebooks use `scipy.stats.bootstrap(method="percentile")`; the intervals match the previous resampling loop within Monte Carlo error (`tests/test_bootstrap_equivalence.py`), but individual draws differ for a given seed.
+- `analysis`: recovery-study internals (`has_ages_in_each_epoch`, `extract_alive_ages`, `sample_single_epoch_ages`, `simulate_zero_birth_second_epoch`, `fit_zero_birth_replicate`) are no longer exported from the package; import them from their modules.
+  `sample_age_vector`, `fit_replicate` and `sample_nested_ages` in `analysis.asymptotic_consistency` are private.
+
+### Removed
+
+- `visualization` (public package), including `save_chart`, `save_chart_html`, `display_svg`, `set_figure_dir`, `PTOLQUAL`, the figure manifest (`record_figure`, `prune_figures`, `scripts/prune_figures.sh`), `plot_creation_year_fit`, the Bayesian trace, prior-posterior and rate-band charts, `correlation_heatmap_chart`, `convergence_chart`, `rate_ci_panel` and the `save_multi_epoch_*` figures; `save_chart` no longer writes a figure manifest.
+- `analysis.subset_fitting` (`DataSubset`, `SubsetFitResult`, `BayesianSubsetConfig`, `fit_subset`, `fit_subset_bayesian`, `fit_subsets_bayesian`).
+- `analysis.latex_tables` (`LatexColumn`, `LatexRateRow`, `LatexParamGroup`, `MLE_COLUMNS`, `BAYESIAN_COLUMNS`, `rates_latex_table`, `crosstab_latex_table`, and the `subset_fits_*`, `bayesian_results_*` and `*_halflife_*` builders); `nt-manuscripts` owns the table builders it uses.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 import vl_convert
 
-from bdpinf.visualization import altair_theme
-from bdpinf.visualization.altair_theme import (
+from bdpinf._docs_plotting import altair_theme
+from bdpinf._docs_plotting.altair_theme import (
     BACKGROUND,
     PTOLQUAL,
     THEME_NAME,

@@ -6,7 +6,7 @@ and estimate.
 :func:`likelihood_surface_chart` draws a
 :class:`~bdpinf.inference.fitting.LikelihoodSurface` as a heatmap.
 Both return Altair charts to pass to
-:func:`~bdpinf.visualization.altair_theme.save_chart`.
+:func:`~bdpinf._docs_plotting.altair_theme.save_chart`.
 """
 
 import altair as alt
@@ -14,8 +14,8 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from bdpinf._docs_plotting.altair_theme import DIVERGING_RDBU, PTOLQUAL
 from bdpinf.inference.fitting import LikelihoodSurface, ProfileCurve
-from bdpinf.visualization.altair_theme import DIVERGING_RDBU, PTOLQUAL
 
 __all__ = ["likelihood_surface_chart", "profile_likelihood_chart"]
 

@@ -11,81 +11,28 @@ The spine age has an atom at $a = T$, drawn as a point on a stem whose
 height is a probability mass rather than a density.
 """
 
-from typing import Literal
-
 import altair as alt
 import jax
 import jax.numpy as jnp
-import numpy as np
 import pandas as pd
 
-from bdpinf.models.math_age_densities import (
-    non_spine_age_log_density,
-    spine_age_log_atom,
-    spine_age_log_density,
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
+from bdpinf.analysis.age_density_frames import (
+    BIRTH_LABEL,
+    DEATH_LABEL,
+    AgeKind,
+    age_density_frame,
+    rate_frame,
 )
+from bdpinf.models.math_age_densities import spine_age_log_atom
 from bdpinf.models.rate_functions import RateFunction
-from bdpinf.visualization.altair_theme import PTOLQUAL
 
-__all__ = [
-    "age_density_frame",
-    "rate_frame",
-    "scenario_panel",
-    "scenario_row",
-]
-
-AgeKind = Literal["non_spine", "spine"]
 Scenario = tuple[RateFunction, RateFunction]
 
-BIRTH_LABEL = "λ (birth)"
-DEATH_LABEL = "μ (death)"
 _RATE_COLORS = alt.Scale(domain=[BIRTH_LABEL, DEATH_LABEL], range=PTOLQUAL[:2])
 _AGE_COLORS: dict[AgeKind, str] = {"non_spine": PTOLQUAL[3], "spine": PTOLQUAL[2]}
 _DENSITY_HEIGHT = 140
 _SECONDARY_OPACITY = 0.45
-
-
-def _default_ages(end_time: jax.Array, n: int = 400) -> jax.Array:
-    return jnp.linspace(1e-3, end_time - 1e-3, n)
-
-
-def rate_frame(
-    label: str, birth: RateFunction, death: RateFunction, *, n: int = 301
-) -> pd.DataFrame:
-    """Both rates against calendar time (columns ``t``, ``rate``, ``kind``)."""
-    t = jnp.linspace(0.0, birth.end_time, n)
-    frame = pd.DataFrame(
-        {
-            "scenario": label,
-            "t": np.tile(np.asarray(t), 2),
-            "rate": np.concatenate([np.asarray(birth(t)), np.asarray(death(t))]),
-            "kind": [BIRTH_LABEL] * n + [DEATH_LABEL] * n,
-        }
-    )
-    # A rate singular at 0 (e.g. Weibull with shape < 1) is infinite there.
-    return frame[np.isfinite(frame["rate"])].reset_index(drop=True)
-
-
-def age_density_frame(
-    label: str,
-    birth: RateFunction,
-    death: RateFunction,
-    ages: jax.Array | None = None,
-    *,
-    which: AgeKind,
-) -> pd.DataFrame:
-    """Continuous age density (columns ``scenario``, ``age``, ``density``)."""
-    ages = _default_ages(birth.end_time) if ages is None else ages
-    log_density = (
-        non_spine_age_log_density if which == "non_spine" else spine_age_log_density
-    )
-    return pd.DataFrame(
-        {
-            "scenario": label,
-            "age": np.asarray(ages),
-            "density": np.exp(np.asarray(log_density(ages, birth, death))),
-        }
-    )
 
 
 def _density_layer(

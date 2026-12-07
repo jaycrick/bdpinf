@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, cast
 import altair as alt
 import pandas as pd
 
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 from bdpinf.models.genealogy import genealogy_dfs_order
-from bdpinf.visualization.altair_theme import PTOLQUAL
 
 if TYPE_CHECKING:
     from bdpinf.process import BirthDeathProcess

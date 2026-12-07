@@ -63,8 +63,8 @@ from bdpinf.simulation import (
     sample_conditioned_survival_process,
     simulate_birth_death_lifespans_arrays,
 )
-from bdpinf.visualization import display_svg, save_chart
-from bdpinf.visualization.altair_theme import PTOLQUAL
+from bdpinf._docs_plotting import display_svg, save_chart
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 
 figures_dir = find_project_root() / "figures" / "validation" / "multi_epoch"
 figures_dir.mkdir(parents=True, exist_ok=True)

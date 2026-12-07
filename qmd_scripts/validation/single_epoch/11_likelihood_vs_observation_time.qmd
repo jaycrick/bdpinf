@@ -54,7 +54,7 @@ from bdpinf.inference import (
     profile_likelihood_interval,
 )
 from bdpinf.simulation import simulate_birth_death
-from bdpinf.visualization import (
+from bdpinf._docs_plotting import (
     likelihood_surface_chart,
     profile_likelihood_chart,
     save_chart,

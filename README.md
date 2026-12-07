@@ -5,7 +5,7 @@
 [![codecov](https://codecov.io/gh/jaycrick/bdpinf/graph/badge.svg)](https://codecov.io/gh/jaycrick/bdpinf)
 [![git3moji](https://img.shields.io/badge/git3moji-%E2%9A%A1%EF%B8%8F%F0%9F%90%9B%F0%9F%93%BA%F0%9F%91%AE%F0%9F%94%A4-fffad8.svg?style=flat-square)](https://robinpokorny.github.io/git3moji/)
 
-Inference, simulation, and visualisation for linear birth-death (branching)
+Inference and simulation for linear birth-death (branching)
 processes: MLE fitting (JAX, JIT-compiled) and Bayesian inference
 (NumPyro/NUTS) for single- and multi-epoch birth/death rates, exact-event and
 lifespan-at-birth simulators and multilevel splitting for rare-event
@@ -51,7 +51,7 @@ dependencies = ["bdpinf>=0.8.4"]
 bdpinf = { git = "https://github.com/jaycrick/bdpinf", tag = "v0.8.4" }
 ```
 
-For development (includes testing and documentation tools):
+For development (testing and documentation tools, including the Altair chart stack of the validation notebooks, which is the `docs` dependency group):
 
 ```sh
 uv sync --group dev
@@ -100,13 +100,12 @@ uv run quarto render
 - Known disasters (`models.disasters.Disasters`: at fixed times each individual
   alive dies with a given probability) in the exact likelihood, the fitters and
   every simulator (exact-event, lifespan, contour, splitting and era conditioning)
-- A shared Altair chart theme and export chokepoint (`visualization.save_chart`)
 
 ## Date-range uncertainty
 
 Interval-censored dates are handled by `AgeData.from_ranges` (the density is averaged over each range)
 and `simulation.age_sampling.sample_ages_in_ranges_with_spine`.
-The date-range KDE resampling and its bootstrap, which used to live here, are in the `nt-manuscripts` application repo.
+The date-range KDE resampling and its bootstrap are in the `nt-manuscripts` application repo.
 
 ## Development
 
