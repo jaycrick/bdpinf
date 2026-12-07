@@ -32,11 +32,11 @@ import pandas as pd
 from IPython.display import display
 
 from bdpinf import find_project_root
-from bdpinf.analysis import FitModelConfig, fit_single_model
-from bdpinf.simulation import simulate_birth_death
 from bdpinf._docs_plotting import save_chart
 from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 from bdpinf._docs_plotting.genealogy import plot_genealogy_tree
+from bdpinf.analysis import FitModelConfig, fit_single_model
+from bdpinf.simulation import simulate_birth_death
 
 figures_dir = find_project_root() / "figures" / "validation" / "single_epoch"
 ```

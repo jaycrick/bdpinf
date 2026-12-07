@@ -30,41 +30,42 @@ Each family is used as a birth rate $\lambda$ against a constant death rate,
 and Gompertz is also used as a death rate against a constant birth rate.
 
 The notation is that of the earlier notebooks:
-$\gamma=\lambda-\mu$,
-$\Lambda(s,e]=\int_s^e\lambda$,
-$M(s,e]=\int_s^e\mu$,
-$\Gamma(s,e]=\Lambda(s,e]-M(s,e]$.
+$\gamma = \lambda - \mu$,
+$\Lambda(s,e] = \int_s^e\lambda$,
+$M(s,e] = \int_s^e\mu$,
+$\Gamma(s,e] = \Lambda(s,e] - M(s,e]$.
 Conditional on at least one individual being alive at $T$,
-the *spine* age $A^*$ has a density on $(0,T)$ and an atom at $a=T$,
+the *spine* age $A^*$ has a density on $(0,T)$ and an atom at $a = T$,
 
 $$
-  \Pr(A^*\in da)=\lambda(T-a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T-a,T)\,da,
+  \Pr(A^* \in da) = \lambda(T - a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T - a,T)\,da,
   \qquad
-  L_\mu(s,T)=\int_s^T\mu(t)\,e^{\Gamma(t,T]}\,dt,
+  L_\mu(s,T) = \int_s^T\mu(t)\,e^{\Gamma(t,T]}\,dt,
 $$
 
 and the age of each *non-spine* individual has a single continuous density on $(0,T)$ with no atom,
 
 $$
-  \Pr(A\in da)=\frac{\lambda(T-a)\,\mathcal W(T-a)\,e^{-M(T-a,T]}}{\mathcal W(T)-1}\,da,
+  \Pr(A \in da)
+  = \frac{\lambda(T - a)\,\mathcal W(T - a)\,e^{-M(T-a,T]}}{\mathcal W(T) - 1}\,da,
   \qquad
-  \mathcal W(b)=1+\int_0^b\lambda(t)\,e^{\Gamma(t,b]}\,dt.
+  \mathcal W(b) = 1 + \int_0^b\lambda(t)\,e^{\Gamma(t,b]}\,dt.
 $$
 
-Age and calendar time are mirrored, $a=T-\tau$,
-so a feature of a rate at calendar time $\tau$ shows up in the density at age $T-\tau$.
+Age and calendar time are mirrored, $a = T - \tau$,
+so a feature of a rate at calendar time $\tau$ shows up in the density at age $T - \tau$.
 In particular a hazard that is singular at calendar time $0$
-(Weibull and log-logistic with shape $k<1$)
-puts the singularity at age $a=T$.
+(Weibull and log-logistic with shape $k < 1$)
+puts the singularity at age $a = T$.
 The singularity is integrable, so the densities are proper,
-but the density may be large near $a=T$.
-The singular rate is infinite at $\tau=0$ itself, so the point is left out of the rate panels.
+but the density may be large near $a = T$.
+The singular rate is infinite at $\tau = 0$ itself, so the point is left out of the rate panels.
 
 Each figure has the rates $\lambda(\tau)$ and $\mu(\tau)$ against calendar time on top
 and the age density against age underneath.
-The atom of the spine age at $a=T$ is drawn as a point on a stem;
+The atom of the spine age at $a = T$ is drawn as a point on a stem;
 its height is a probability mass, not a density.
-The observation time is $T=3$, as in `04_spine_age_shapes_nonlinear.qmd`.
+The observation time is $T = 3$, as in `04_spine_age_shapes_nonlinear.qmd`.
 
 ## Setup
 
@@ -82,6 +83,7 @@ from IPython.display import display
 from scipy.integrate import quad
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart, scenario_row
 from bdpinf.models import (
     LogisticRate,
     LogLogisticRate,
@@ -99,7 +101,6 @@ from bdpinf.models.math_age_densities import (
     spine_age_log_density,
 )
 from bdpinf.models.rate_functions import PiecewiseConstantRate, RateFunction
-from bdpinf._docs_plotting import save_chart, scenario_row
 
 figures_dir = find_project_root() / "figures" / "validation" / "time_varying_rates"
 figures_dir.mkdir(parents=True, exist_ok=True)
@@ -186,22 +187,22 @@ def shape_summary(
 ```
 
 In every table below, the density columns refer to the continuous part of the density on the plotting grid
-(400 ages from $0.001$ to $T-0.001$),
+(400 ages from $0.001$ to $T - 0.001$),
 "mode age" is the grid age of the maximum,
-and "atom mass" is $\Pr(A^*=T)$.
+and "atom mass" is $\Pr(A^* = T)$.
 "Local maxima" counts interior maxima only,
-so a density that increases up to $a=T$ has none there.
+so a density that increases up to $a = T$ has none there.
 
 ## Weibull birth rate
 
 The Weibull hazard with shape $k$ and scale $\eta$ is $(k/\eta)(t/\eta)^{k-1}$.
-It decreases for $k<1$ (and is singular at $\tau=0$),
-is constant for $k=1$,
-and increases for $k>1$.
+It decreases for $k < 1$ (and is singular at $\tau = 0$),
+is constant for $k = 1$,
+and increases for $k > 1$.
 The scales below keep the rates of order one on $[0,3]$:
-$k=1$ with $\eta=1.25$ is the constant comparison rate $\lambda=0.8$,
-$k=0.6$ has $\eta=1.5$ and $k=2.5$ has $\eta=2.5$.
-The death rate is constant, $\mu=0.7$.
+$k = 1$ with $\eta = 1.25$ is the constant comparison rate $\lambda = 0.8$,
+$k = 0.6$ has $\eta = 1.5$ and $k = 2.5$ has $\eta = 2.5$.
+The death rate is constant, $\mu = 0.7$.
 
 ```{python}
 MU_FIXED = 0.7
@@ -222,12 +223,12 @@ summary_weibull_spine = spine_figure(weibull_scenarios, "vtv05_weibull_spine")
 display(summary_weibull_spine)
 ```
 
-Among the continuous spine densities, $k=1$ and $k=2.5$ each have one mode,
+Among the continuous spine densities, $k = 1$ and $k = 2.5$ each have one mode,
 at age 1.34 (peak 0.275) and age 0.73 (peak 0.238).
 Their atoms are 0.345 and 0.602:
-the faster the Weibull rate grows with $\tau$, the more of the spine mass sits at $a=T$.
-For $k=0.6$ the density has no interior maximum and increases towards $a=T$,
-where the singularity of $\lambda$ at $\tau=0$ is mirrored (grid value 2.21 at $a=T-0.001$, against 0.27 at $a=2.5$).
+the faster the Weibull rate grows with $\tau$, the more of the spine mass sits at $a = T$.
+For $k = 0.6$ the density has no interior maximum and increases towards $a = T$,
+where the singularity of $\lambda$ at $\tau = 0$ is mirrored (grid value 2.21 at $a = T - 0.001$, against 0.27 at $a = 2.5$).
 The atom is 0.416, between the other two.
 
 ```{python}
@@ -238,18 +239,18 @@ display(summary_weibull_non_spine)
 ```
 
 All three non-spine densities are largest at, or near, one end of the age range.
-For $k=1$ and $k=2.5$ the density is largest at $a=0$ (1.085 and 1.996) and decreases;
-the density at $a=2.5$ is 0.07 for $k=1$ and 0.008 for $k=2.5$,
+For $k = 1$ and $k = 2.5$ the density is largest at $a = 0$ (1.085 and 1.996) and decreases;
+the density at $a = 2.5$ is 0.07 for $k = 1$ and 0.008 for $k = 2.5$,
 so the increasing rate puts much more non-spine mass at young ages.
-For $k=0.6$ the density starts at 0.642, falls to a minimum of 0.181 at age 2.68
-and then rises to 1.04 at $a=T-0.001$, again the mirrored singularity.
+For $k = 0.6$ the density starts at 0.642, falls to a minimum of 0.181 at age 2.68
+and then rises to 1.04 at $a = T - 0.001$, again the mirrored singularity.
 It is the only one of the three with substantial density at old ages.
 
 ## Rayleigh birth rate
 
-The Rayleigh hazard $c\,t$ is the Weibull hazard with $k=2$.
+The Rayleigh hazard $c\,t$ is the Weibull hazard with $k = 2$.
 It starts at $0$ and increases linearly, so no individuals are born at calendar time $0$ and many near $T$.
-With $c=0.8$ the rate reaches $2.4$ at $T=3$.
+With $c = 0.8$ the rate reaches $2.4$ at $T = 3$.
 
 ```{python}
 rayleigh_scenarios = {
@@ -262,9 +263,9 @@ display(summary_rayleigh_spine)
 
 The spine density has one mode, at age 0.65 (peak 0.362),
 and the atom is 0.369.
-The density at $a=2.5$ is 0.086,
+The density at $a = 2.5$ is 0.086,
 so very few spines are old:
-births near $\tau=0$ are rare when $\lambda(0)=0$.
+births near $\tau = 0$ are rare when $\lambda(0) = 0$.
 
 ```{python}
 summary_rayleigh_non_spine = non_spine_figure(
@@ -273,19 +274,19 @@ summary_rayleigh_non_spine = non_spine_figure(
 display(summary_rayleigh_non_spine)
 ```
 
-The non-spine density is largest at $a=0$ (2.585) and decreases monotonically,
-to 0.068 at $a=1.5$ and 0.006 at $a=2.5$.
-Its peak is higher than that of the Weibull $k=2.5$ density (1.996).
+The non-spine density is largest at $a = 0$ (2.585) and decreases monotonically,
+to 0.068 at $a = 1.5$ and 0.006 at $a = 2.5$.
+Its peak is higher than that of the Weibull $k = 2.5$ density (1.996).
 
 ## Gompertz birth and death rates
 
 The Gompertz hazard $a\,e^{bt}$ is exponential in time:
-it increases for $b>0$ and decreases for $b<0$.
-Two birth-rate scenarios have a constant death rate $\mu=0.7$,
-$\lambda=0.4\,e^{0.5\tau}$ (from $0.4$ to $1.79$)
-and $\lambda=1.8\,e^{-0.6\tau}$ (from $1.8$ to $0.30$).
-In a third scenario the birth rate is constant, $\lambda=1.0$,
-and the death rate is Gompertz, $\mu=0.3\,e^{0.6\tau}$ (from $0.3$ to $1.79$).
+it increases for $b > 0$ and decreases for $b < 0$.
+Two birth-rate scenarios have a constant death rate $\mu = 0.7$,
+$\lambda = 0.4\,e^{0.5\tau}$ (from $0.4$ to $1.79$)
+and $\lambda = 1.8\,e^{-0.6\tau}$ (from $1.8$ to $0.30$).
+In a third scenario the birth rate is constant, $\lambda = 1.0$,
+and the death rate is Gompertz, $\mu = 0.3\,e^{0.6\tau}$ (from $0.3$ to $1.79$).
 
 ```{python}
 gompertz_scenarios = {
@@ -301,7 +302,7 @@ display(summary_gompertz_spine)
 The two birth-rate scenarios give one mode each:
 age 0.74 (peak 0.298, atom 0.384) for the increasing $\lambda$
 and age 2.15 (peak 0.350, atom 0.272) for the decreasing $\lambda$.
-For the decreasing rate the density at $a=0.5$ is only 0.107 and it rises to 0.334 at $a=2.5$,
+For the decreasing rate the density at $a = 0.5$ is only 0.107 and it rises to 0.334 at $a = 2.5$,
 because the early births are mirrored at old ages.
 The Gompertz death rate against a constant birth rate gives a single mode at age 0.69 (peak 0.427) and the smallest atom of the three (0.186).
 
@@ -312,22 +313,22 @@ summary_gompertz_non_spine = non_spine_figure(
 display(summary_gompertz_non_spine)
 ```
 
-The increasing $\lambda$ and the increasing $\mu$ give non-spine densities that decrease from $a=0$ (2.131 and 1.364).
+The increasing $\lambda$ and the increasing $\mu$ give non-spine densities that decrease from $a = 0$ (2.131 and 1.364).
 The decreasing $\lambda$ does not:
-its density is 0.425 at $a=0$, has a maximum of 0.436 at age 0.51, and then decreases to 0.095 at $a=T-0.001$.
+its density is 0.425 at $a = 0$, has a maximum of 0.436 at age 0.51, and then decreases to 0.095 at $a = T - 0.001$.
 It is much flatter than the others,
-with density 0.378 at $a=1.5$ against 0.108 for the increasing rate.
+with density 0.378 at $a = 1.5$ against 0.108 for the increasing rate.
 
 ## Log-logistic birth rate
 
-The log-logistic hazard is $(k/\eta)(t/\eta)^{k-1}/(1+(t/\eta)^k)$.
-For $k<1$ it decreases from a singularity at $\tau=0$.
-For $k>1$ it is zero at $\tau=0$,
+The log-logistic hazard is $(k/\eta)(t/\eta)^{k-1}/(1 + (t/\eta)^k)$.
+For $k < 1$ it decreases from a singularity at $\tau = 0$.
+For $k > 1$ it is zero at $\tau = 0$,
 rises to a maximum and then decreases:
 a hump, unlike the monotone Weibull hazard.
-Here $k=0.6$ with $\eta=0.5$,
-and $k=3$ with $\eta=1.5$, whose maximum is about $1.06$ near $\tau=1.9$.
-The death rate is $\mu=0.7$.
+Here $k = 0.6$ with $\eta = 0.5$,
+and $k = 3$ with $\eta = 1.5$, whose maximum is about $1.06$ near $\tau = 1.9$.
+The death rate is $\mu = 0.7$.
 
 ```{python}
 LOGLOGISTIC = {"k=0.6": (0.6, 0.5), "k=3": (3.0, 1.5)}
@@ -347,10 +348,10 @@ summary_loglogistic_spine = spine_figure(
 display(summary_loglogistic_spine)
 ```
 
-For $k=0.6$ the spine density has no interior maximum and increases towards the singularity at $a=T$
-(0.049 at $a=0.5$, 0.307 at $a=2.5$, and 4.13 at $a=T-0.001$),
+For $k = 0.6$ the spine density has no interior maximum and increases towards the singularity at $a = T$
+(0.049 at $a = 0.5$, 0.307 at $a = 2.5$, and 4.13 at $a = T - 0.001$),
 with atom 0.409.
-For $k=3$ the hump in $\lambda$ gives a single mode at age 1.12 (peak 0.318) and a larger atom (0.447).
+For $k = 3$ the hump in $\lambda$ gives a single mode at age 1.12 (peak 0.318) and a larger atom (0.447).
 
 ```{python}
 summary_loglogistic_non_spine = non_spine_figure(
@@ -359,15 +360,15 @@ summary_loglogistic_non_spine = non_spine_figure(
 display(summary_loglogistic_non_spine)
 ```
 
-For $k=0.6$ the non-spine density starts at 0.394, falls to a minimum of 0.279 at age 1.91 and then rises to 2.91 at $a=T-0.001$.
-For $k=3$ the density is 1.182 at $a=0$ and decreases to 0.013 at $a=2.5$;
+For $k = 0.6$ the non-spine density starts at 0.394, falls to a minimum of 0.279 at age 1.91 and then rises to 2.91 at $a = T - 0.001$.
+For $k = 3$ the density is 1.182 at $a = 0$ and decreases to 0.013 at $a = 2.5$;
 the hump in $\lambda$ does not produce an interior mode of the non-spine density.
 
 ## Lomax birth rate
 
-The Lomax hazard $k/(\eta+t)$ is smooth and decreasing, with no singularity.
-Here $k=1.5$ and $\eta=1$, so $\lambda$ falls from $1.5$ to $0.375$.
-The death rate is $\mu=0.7$.
+The Lomax hazard $k/(\eta + t)$ is smooth and decreasing, with no singularity.
+Here $k = 1.5$ and $\eta = 1$, so $\lambda$ falls from $1.5$ to $0.375$.
+The death rate is $\mu = 0.7$.
 
 ```{python}
 lomax_scenarios = {
@@ -379,31 +380,31 @@ display(summary_lomax_spine)
 ```
 
 The spine density has one mode, at age 2.71 (peak 0.314), and the atom is 0.330.
-The density is 0.113 at $a=0.5$ and 0.312 at $a=2.5$:
+The density is 0.113 at $a = 0.5$ and 0.312 at $a = 2.5$:
 the decreasing $\lambda$ puts the spine's birth at early calendar times, that is at old ages.
-There is no singularity, and the density at $a=T-0.001$ is 0.311.
+There is no singularity, and the density at $a = T - 0.001$ is 0.311.
 
 ```{python}
 summary_lomax_non_spine = non_spine_figure(lomax_scenarios, "vtv05_lomax_non_spine")
 display(summary_lomax_non_spine)
 ```
 
-The non-spine density is largest at $a=0$ (0.604) and decreases monotonically, to 0.112 at $a=T-0.001$.
-Its decay is slower than for the increasing rates above: the value at $a=2.5$ is 0.179.
+The non-spine density is largest at $a = 0$ (0.604) and decreases monotonically, to 0.112 at $a = T - 0.001$.
+Its decay is slower than for the increasing rates above: the value at $a = 2.5$ is 0.179.
 
 ## Logistic birth rate
 
-The logistic rate is $L\,\sigma(k(t-c))$ with asymptote $L$, midpoint $c$ and steepness $k$ of either sign,
+The logistic rate is $L\,\sigma(k(t - c))$ with asymptote $L$, midpoint $c$ and steepness $k$ of either sign,
 optionally plus a constant floor $f$ (`LogisticRate.with_floor`).
 It is the smooth analogue of a step in the birth rate.
-For $k>0$ it rises from about $f$ to $f+L$;
-for $k<0$ it falls from $L\,\sigma(-kc)$ to $f$,
-and with $f=0$ it is *defective*: it decays to zero, so the cumulative rate stays finite.
-Three scenarios have a constant death rate $\mu=0.7$:
+For $k > 0$ it rises from about $f$ to $f + L$;
+for $k < 0$ it falls from $L\,\sigma(-kc)$ to $f$,
+and with $f = 0$ it is *defective*: it decays to zero, so the cumulative rate stays finite.
+Three scenarios have a constant death rate $\mu = 0.7$:
 
-- rising: $L=1.6$, $k=3$, $c=1.5$ (from $0.02$ to $1.6$, with the step at $\tau=1.5$);
-- falling and defective: $L=1.8$, $k=-2.5$, $c=1$ (from $1.65$ to $0.01$, no floor);
-- rising with a floor: $f=0.3$, $L=1.2$, $k=4$, $c=1.5$ (from $0.3$ to $1.5$).
+- rising: $L = 1.6$, $k = 3$, $c = 1.5$ (from $0.02$ to $1.6$, with the step at $\tau = 1.5$);
+- falling and defective: $L = 1.8$, $k = -2.5$, $c = 1$ (from $1.65$ to $0.01$, no floor);
+- rising with a floor: $f = 0.3$, $L = 1.2$, $k = 4$, $c = 1.5$ (from $0.3$ to $1.5$).
 
 Because the step is steep, `LogisticRate.breakpoints` returns the midpoint $c$,
 so that the quadrature is split there.
@@ -423,14 +424,14 @@ summary_logistic_spine = spine_figure(logistic_scenarios, "vtv05_logistic_spine"
 display(summary_logistic_spine)
 ```
 
-For the rising step ($k=3$) the spine density has one mode, at age 0.78 (peak 0.337), and the atom is 0.504:
-the spine is born after the step, at ages below $T-c=1.5$, and the density at $a=2.5$ is only 0.026.
-The step at $\tau=1.5$ is mirrored at age 1.5, where the density is already falling (0.206).
-The falling defective logistic ($k=-2.5$) puts the births early, so the spine is old:
-one mode at age 2.27 (peak 0.489), atom 0.309, and a density of 0.066 at $a=1$ against 0.447 at $a=2$.
+For the rising step ($k = 3$) the spine density has one mode, at age 0.78 (peak 0.337), and the atom is 0.504:
+the spine is born after the step, at ages below $T - c = 1.5$, and the density at $a = 2.5$ is only 0.026.
+The step at $\tau = 1.5$ is mirrored at age 1.5, where the density is already falling (0.206).
+The falling defective logistic ($k = -2.5$) puts the births early, so the spine is old:
+one mode at age 2.27 (peak 0.489), atom 0.309, and a density of 0.066 at $a = 1$ against 0.447 at $a = 2$.
 The floored logistic has the same shape as the rising one but its floor of $0.3$ keeps late ages from emptying:
 mode at age 0.83 (peak 0.342), atom 0.420,
-and the density at $a=2.5$ is 0.094 against 0.026 without the floor.
+and the density at $a = 2.5$ is 0.094 against 0.026 without the floor.
 
 ```{python}
 summary_logistic_non_spine = non_spine_figure(
@@ -439,19 +440,19 @@ summary_logistic_non_spine = non_spine_figure(
 display(summary_logistic_non_spine)
 ```
 
-For the rising logistic the non-spine density is largest at $a=0$ (1.926) and decreases monotonically, to 0.082 at $a=1.5$ and 0.003 at $a=2.5$.
-The floored rate gives almost the same curve (1.780 at $a=0$),
-but with a heavier tail at old ages (0.012 at $a=2.5$ against 0.003).
+For the rising logistic the non-spine density is largest at $a = 0$ (1.926) and decreases monotonically, to 0.082 at $a = 1.5$ and 0.003 at $a = 2.5$.
+The floored rate gives almost the same curve (1.780 at $a = 0$),
+but with a heavier tail at old ages (0.012 at $a = 2.5$ against 0.003).
 The falling defective logistic is the opposite:
-the density is 0.025 at $a=0$, has a single maximum of 0.656 at age 2.04
-and falls to 0.211 at $a=T-0.001$, since almost no individuals are born late.
+the density is 0.025 at $a = 0$, has a single maximum of 0.656 at age 2.04
+and falls to 0.211 at $a = T - 0.001$, since almost no individuals are born late.
 
 ## Quadratic (bathtub) birth rate
 
 A quadratic rate through the values $1.6$, $0.3$ and $1.2$ at the start, midpoint and end of $[0,T]$ is U-shaped:
 high at birth-time zero, low in the middle, and rising again.
 It is the "bathtub" shape of a failure rate.
-The death rate is $\mu=0.7$.
+The death rate is $\mu = 0.7$.
 
 ```{python}
 bathtub = PiecewiseQuadraticRate(
@@ -466,8 +467,8 @@ display(summary_quadratic_spine)
 
 The spine density has two local maxima, a low one at age 0.53 (0.157) and a high one at age 2.86 (0.405),
 with a minimum of 0.125 at age 1.24 between them.
-The high maximum is the mirror image of the high birth rate near $\tau=0$, and the atom is 0.371.
-The density minimum is at age 1.24, not at the mirror image $a=1.5$ of the minimum of $\lambda$.
+The high maximum is the mirror image of the high birth rate near $\tau = 0$, and the atom is 0.371.
+The density minimum is at age 1.24, not at the mirror image $a = 1.5$ of the minimum of $\lambda$.
 
 ```{python}
 summary_quadratic_non_spine = non_spine_figure(
@@ -476,23 +477,23 @@ summary_quadratic_non_spine = non_spine_figure(
 display(summary_quadratic_non_spine)
 ```
 
-The non-spine density is largest at $a=0$ (1.884) and falls to a minimum of 0.122 at age 1.57.
+The non-spine density is largest at $a = 0$ (1.884) and falls to a minimum of 0.122 at age 1.57.
 It then has a small local maximum of 0.157 at age 2.42,
-which is the mirror of the high $\lambda$ near $\tau=0$,
-and decreases to 0.113 at $a=T-0.001$.
+which is the mirror of the high $\lambda$ near $\tau = 0$,
+and decreases to 0.113 at $a = T - 0.001$.
 
 ## Piecewise Weibull and piecewise Gompertz birth rates
 
 `PiecewiseRate` glues rate functions epoch by epoch,
-each piece evaluated in *local* time $u=\tau-\tau_{k-1}$,
-so every piece starts again from $u=0$.
-Both scenarios have two epochs of length $1.5$ and a constant death rate $\mu=0.7$.
+each piece evaluated in *local* time $u = \tau - \tau_{k-1}$,
+so every piece starts again from $u = 0$.
+Both scenarios have two epochs of length $1.5$ and a constant death rate $\mu = 0.7$.
 
-- Piecewise Weibull: a decreasing piece ($k=0.6$, $\eta=1$) followed by an increasing one ($k=2$, $\eta=1.5$),
-  which restarts at zero rate at $\tau=1.5$.
-  The first piece is singular at $\tau=0$.
-- Piecewise Gompertz: a rising piece ($a=0.4$, $b=0.8$, reaching $1.33$) followed by a falling one ($a=1.3$, $b=-1$, reaching $0.29$).
-  The two pieces nearly meet at $\tau=1.5$.
+- Piecewise Weibull: a decreasing piece ($k = 0.6$, $\eta = 1$) followed by an increasing one ($k = 2$, $\eta = 1.5$),
+  which restarts at zero rate at $\tau = 1.5$.
+  The first piece is singular at $\tau = 0$.
+- Piecewise Gompertz: a rising piece ($a = 0.4$, $b = 0.8$, reaching $1.33$) followed by a falling one ($a = 1.3$, $b = -1$, reaching $0.29$).
+  The two pieces nearly meet at $\tau = 1.5$.
 
 ```{python}
 piecewise_scenarios = {
@@ -513,11 +514,11 @@ summary_piecewise_spine = spine_figure(piecewise_scenarios, "vtv05_piecewise_spi
 display(summary_piecewise_spine)
 ```
 
-The epoch boundary $\tau=1.5$ is mirrored at age $T-1.5=1.5$.
-For the piecewise Weibull rate the second piece starts at zero rate at $\tau=1.5$,
-so the density just below $a=1.5$ is almost zero (about 0.001 at $a=1.5$) and jumps up for ages above it.
+The epoch boundary $\tau = 1.5$ is mirrored at age $T - 1.5 = 1.5$.
+For the piecewise Weibull rate the second piece starts at zero rate at $\tau = 1.5$,
+so the density just below $a = 1.5$ is almost zero (about 0.001 at $a = 1.5$) and jumps up for ages above it.
 There is a local maximum of 0.204 at age 0.57 and then the singularity of the first piece takes over,
-with density 2.15 at $a=T-0.001$ and atom 0.345.
+with density 2.15 at $a = T - 0.001$ and atom 0.345.
 The piecewise Gompertz rate is nearly continuous, so the density is smooth with a peak of 0.439 at age 1.50 and atom 0.363.
 
 ```{python}
@@ -527,26 +528,26 @@ summary_piecewise_non_spine = non_spine_figure(
 display(summary_piecewise_non_spine)
 ```
 
-The piecewise Weibull non-spine density has the same jump at $a=1.5$:
+The piecewise Weibull non-spine density has the same jump at $a = 1.5$:
 it is about 0.001 just below it and 0.17 just above.
-It is 0.645 at $a=0.5$, has a local minimum of 0.096 at age 2.73,
-and rises again to 0.502 at $a=T-0.001$.
+It is 0.645 at $a = 0.5$, has a local minimum of 0.096 at age 2.73,
+and rises again to 0.502 at $a = T - 0.001$.
 For the piecewise Gompertz rate the non-spine density has two local maxima, 0.565 at age 0.99 and 0.499 at age 1.5,
-separated by a very shallow dip (the minimum between them is 0.494, at the boundary age 1.5), and it decreases to 0.023 at $a=T-0.001$.
+separated by a very shallow dip (the minimum between them is 0.494, at the boundary age 1.5), and it decreases to 0.023 at $a = T - 0.001$.
 
 ## Numerical checks
 
 Two checks support the figures above, over every scenario drawn in this notebook
-(including the three logistic scenarios, whose largest mass error is $1.1\times10^{-15}$ and largest oracle relative error $4.5\times10^{-16}$).
+(including the three logistic scenarios, whose largest mass error is $1.1 \times 10^{-15}$ and largest oracle relative error $4.5 \times 10^{-16}$).
 Each check has an `assert`, so rendering fails if one fails.
 
 1. Total mass: the spine CDF at $T$ (including the atom) and the non-spine CDF at $T$ both equal 1.
 2. An independent oracle for the spine density: it equals
-   $\lambda(T-a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T-a,T)$,
+   $\lambda(T - a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T - a,T)$,
    with $L_\mu$ computed by adaptive quadrature (`scipy.integrate.quad`)
    from the rates' own `integral` for $\Lambda$ and $\Gamma$,
    a different code path from the Gauss--Legendre segments used by the library.
-   The ages include $a=2.95$ and $a=2.995$,
+   The ages include $a = 2.95$ and $a = 2.995$,
    where a hazard that is singular at calendar time 0 is evaluated close to its singularity.
 
 ```{python}

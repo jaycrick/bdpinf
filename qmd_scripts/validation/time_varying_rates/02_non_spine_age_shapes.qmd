@@ -21,43 +21,44 @@ __compile_start = time.perf_counter()
 
 Condition on at least one individual being alive at the observation time $T$.
 Of the $Z_T$ survivors, one is the *spine* individual (the ancestral lineage).
-The other $Z_T-1$ are *non-spine*, and their ages are i.i.d. with a single continuous density on $(0,T)$.
+The other $Z_T - 1$ are *non-spine*, and their ages are i.i.d. with a single continuous density on $(0,T)$.
 That density is the primary object here.
-It has no atom, and (unlike the spine density) it is positive at $a=0$.
+It has no atom, and (unlike the spine density) it is positive at $a = 0$.
 
 Notation follows the paper:
-$\gamma=\lambda-\mu$,
-$\Lambda(s,e]=\int_s^e\lambda$,
-$M(s,e]=\int_s^e\mu$,
-$\Gamma(s,e]=\Lambda(s,e]-M(s,e]$,
-$\mathcal W(b)=1+\int_0^b\lambda(t)\,e^{\Gamma(t,b]}\,dt$,
-and $\pi(b)=1/\mathcal W(b)$.
+$\gamma = \lambda - \mu$,
+$\Lambda(s,e] = \int_s^e\lambda$,
+$M(s,e] = \int_s^e\mu$,
+$\Gamma(s,e] = \Lambda(s,e] - M(s,e]$,
+$\mathcal W(b) = 1 + \int_0^b\lambda(t)\,e^{\Gamma(t,b]}\,dt$,
+and $\pi(b) = 1/\mathcal W(b)$.
 
 ## The density used
 
-Using $\mathcal W'=\gamma\mathcal W+\mu$, the exponent $\int_{T-a}^T(\mu\pi+\lambda)$ in the theorem equals
-$\ln[\pi(T-a)/\pi(T)]+M(T-a,T]$.
-With $\mathcal W(T)-1=\int_0^T\lambda(t)\,e^{\Gamma(t,T]}\,dt$ the non-spine density becomes
+Using $\mathcal W' = \gamma\mathcal W + \mu$, the exponent $\int_{T-a}^T(\mu\pi + \lambda)$ in the theorem equals
+$\ln[\pi(T-a)/\pi(T)]+M(T - a,T]$.
+With $\mathcal W(T) - 1 = \int_0^T\lambda(t)\,e^{\Gamma(t,T]}\,dt$ the non-spine density becomes
 
 $$
-  \Pr(A\in da)=\frac{\lambda(T-a)\,\mathcal W(T-a)\,e^{-M(T-a,T]}}{\mathcal W(T)-1}\,da.
+  \Pr(A \in da)
+  = \frac{\lambda(T - a)\,\mathcal W(T - a)\,e^{-M(T-a,T]}}{\mathcal W(T) - 1}\,da.
 $$
 
 Taking logs gives three additive terms,
-$\ln\lambda(T-a)$, $\ln\mathcal W(T-a)$ and $-M(T-a,T]$,
-plus the constant $-\ln(\mathcal W(T)-1)$.
+$\ln\lambda(T - a)$, $\ln\mathcal W(T - a)$ and $-M(T - a,T]$,
+plus the constant $-\ln(\mathcal W(T) - 1)$.
 Each term has a different job:
 
-- $\ln\lambda(T-a)$ is the birth rate at the time the individual was born, so it carries the mirror image of the birth-rate shape;
-- $-M(T-a,T]$ is the (log) probability of surviving from birth to $T$, which falls with age;
-- $\ln\mathcal W(T-a)$ is the log of the expected population size at the birth time, given survival to that time, since $Z_b\mid Z_b\ge1$ is geometric with mean $\mathcal W(b)=1/\pi(b)$.
+- $\ln\lambda(T - a)$ is the birth rate at the time the individual was born, so it carries the mirror image of the birth-rate shape;
+- $-M(T - a,T]$ is the (log) probability of surviving from birth to $T$, which falls with age;
+- $\ln\mathcal W(T - a)$ is the log of the expected population size at the birth time, given survival to that time, since $Z_b \mid Z_b \ge 1$ is geometric with mean $\mathcal W(b) = 1/\pi(b)$.
   A larger population at birth time means more competing lineages for the same observation.
 
 Two consequences follow from the formula.
 
-1. The age has no atom, and $f(0)=\lambda(T)/(1-\pi(T))>0$.
+1. The age has no atom, and $f(0) = \lambda(T)/(1 - \pi(T)) > 0$.
 2. For *constant* rates $f$ is strictly decreasing.
-   The numerator of $f'$ has the sign of $-(\lambda-\mu)$ and the denominator $e^{\lambda T}-e^{\mu T}$ has the sign of $\lambda-\mu$.
+   The numerator of $f'$ has the sign of $-(\lambda - \mu)$ and the denominator $e^{\lambda T} - e^{\mu T}$ has the sign of $\lambda - \mu$.
    So every hump, plateau or reversal in $f$ below is caused by time variation in the rates alone.
 
 The only rate-specific primitive is $\int_s^e w(t)\,e^{\Gamma(t,e]}\,dt$,
@@ -78,6 +79,9 @@ import pandas as pd
 from IPython.display import display
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart, scenario_row
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
+from bdpinf.analysis import age_density_frame
 from bdpinf.models.math_age_densities import (
     log_nested_w_general,
     non_spine_age_cdf,
@@ -90,9 +94,6 @@ from bdpinf.models.rate_functions import (
     PiecewiseLinearRate,
     RateFunction,
 )
-from bdpinf._docs_plotting import save_chart, scenario_row
-from bdpinf.analysis import age_density_frame
-from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 
 figures_dir = find_project_root() / "figures" / "validation" / "time_varying_rates"
 figures_dir.mkdir(parents=True, exist_ok=True)
@@ -148,8 +149,8 @@ non_spine_row = partial(scenario_row, primary="non_spine", ages=AGES)
 ```
 
 In every panel below the rates are drawn against calendar time $\tau$ on top,
-and the non-spine density against age $a=T-\tau$ underneath (solid, yellow).
-The spine density is drawn faint and dashed (green, with its atom at $a=T$ as a stem)
+and the non-spine density against age $a = T - \tau$ underneath (solid, yellow).
+The spine density is drawn faint and dashed (green, with its atom at $a = T$ as a stem)
 so the two age distributions can be compared directly.
 The stem's height is a probability mass, not a density.
 
@@ -175,7 +176,7 @@ Younger individuals are always the more probable ones for a non-spine draw under
 ## Linear rates
 
 One rate is held constant while the other changes linearly in $\tau$.
-A rate that is high near $\tau=T$ affects *young* ages, because $a=T-\tau$.
+A rate that is high near $\tau = T$ affects *young* ages, because $a = T - \tau$.
 
 ```{python}
 fig_linear = non_spine_row(
@@ -206,9 +207,9 @@ save_chart(fig_linear_both, "vtv02_linear_both", output_dir=figures_dir)
 
 ## Piecewise-linear rates
 
-Kinks and jumps in the rates appear in the density at the mirrored ages $a=T-\tau_k$.
-A jump in $\lambda$ at $\tau_k$ is a jump in the density at $a=T-\tau_k$,
-because $\lambda(T-a)$ is a multiplicative factor of the density.
+Kinks and jumps in the rates appear in the density at the mirrored ages $a = T - \tau_k$.
+A jump in $\lambda$ at $\tau_k$ is a jump in the density at $a = T - \tau_k$,
+because $\lambda(T - a)$ is a multiplicative factor of the density.
 A jump in $\mu$ only changes the *slope* there,
 because $\mathcal W$ and $e^{-M}$ are continuous in $a$.
 
@@ -242,10 +243,10 @@ for name in ("λ jumps up at τ=1.2", "μ jumps up at τ=1.2"):
         assert abs(one_sided_ratio - 1.0) < 1e-4, one_sided_ratio
 ```
 
-The jump in $\lambda$ halves the density at $a=T-\tau=1.8$,
-because $\lambda$ falls from 1.8 to 0.9 across $\tau=1.2$ and $\lambda(T-a)$ is a pure factor.
+The jump in $\lambda$ halves the density at $a = T - \tau = 1.8$,
+because $\lambda$ falls from 1.8 to 0.9 across $\tau = 1.2$ and $\lambda(T - a)$ is a pure factor.
 The step is small in absolute terms,
-since most of the non-spine mass is already at younger ages by $a=1.8$;
+since most of the non-spine mass is already at younger ages by $a = 1.8$;
 the log decomposition below makes it easier to see.
 The jump in $\mu$ leaves the two one-sided values equal (the ratio is asserted to be 1)
 and only bends the curve.
@@ -260,7 +261,7 @@ assert 0.1 < mode_age < T - 0.1, "expected an interior mode"
 
 ## Isolating the effect of shape
 
-Three birth-rate shapes share the same $\Lambda(0,T]=3$ and the same constant $\mu=0.7$.
+Three birth-rate shapes share the same $\Lambda(0,T] = 3$ and the same constant $\mu = 0.7$.
 
 ```{python}
 shapes: dict[str, Scenario] = {
@@ -360,7 +361,7 @@ The cell asserts that the four terms sum to `non_spine_age_log_density` to $10^{
 
 ## Where the non-spine age sits among the age distributions
 
-A uniformly chosen individual is the spine with probability $w_{A^*}=-\pi(T)\ln\pi(T)/(1-\pi(T))$,
+A uniformly chosen individual is the spine with probability $w_{A^*} = -\pi(T)\ln\pi(T)/(1 - \pi(T))$,
 and non-spine otherwise.
 
 ```{python}
@@ -424,7 +425,7 @@ display(mixture_table.round(4))
 
 Every check below is an `assert`, so the render fails if one breaks.
 
-1. Total mass: the non-spine CDF reaches 1 at $a=T$ in every scenario.
+1. Total mass: the non-spine CDF reaches 1 at $a = T$ in every scenario.
 2. For piecewise-constant rates the exact epoch-wise backend (`bdpinf.models.math_nested`) agrees with Gauss--Legendre quadrature of the same theorem to $10^{-10}$.
 3. Values match the Wolfram validation notebooks
    (`AgeDist_LinearBoth.nb` and `AgeDist_PiecewiseLinearBoth.nb`), which use various horizons $T$.

@@ -74,6 +74,8 @@ from joblib import Parallel, delayed
 from scipy.stats import PermutationMethod, anderson_ksamp, ks_2samp
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 from bdpinf.analysis import (
     density_histogram,
     proportion_not_at_upper,
@@ -86,8 +88,6 @@ from bdpinf.models.math_nested import (
     spine_log_density,
 )
 from bdpinf.utils import derive_worker_seeds
-from bdpinf._docs_plotting import save_chart
-from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 
 figures_dir = (
     find_project_root() / "figures" / "validation" / "survival_conditioned_simulation"
