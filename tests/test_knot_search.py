@@ -72,6 +72,7 @@ class TestDefaultEffort:
 class TestStarts:
     """Test the extra starting placements."""
 
+    @pytest.mark.slow
     def test_result_is_at_least_the_best_start(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_constant(FreeKnots(2, _T))
         starts = [[20.0, 50.0], [35.0, 75.0]]
@@ -174,6 +175,7 @@ def _model(kind: str, knots: FreeKnots) -> BirthDeathModel:
 class TestNestedStart:
     """Test that inserting a knot through nested_start keeps the likelihood."""
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("kind", _NESTED_KINDS)
     def test_exact_nesting(self, kind: SplineKind | str, data: AgeData) -> None:
         lower_model = _model(kind, FreeKnots(1, _T))
@@ -198,6 +200,7 @@ class TestNestedStart:
         )
         assert again.log_likelihood >= lower.log_likelihood - 1e-8
 
+    @pytest.mark.slow
     def test_accepts_knot_fit_result(self, data: AgeData) -> None:
         model = BirthDeathModel.piecewise_linear(FreeKnots(1, _T))
         found = fit_knots(data, model, n_candidates=8, seed=0)

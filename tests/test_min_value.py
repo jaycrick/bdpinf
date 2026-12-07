@@ -122,6 +122,7 @@ class TestMinValueSpec:
 class TestFitWithMinValue:
     """Test fit, fit_knots and fit_bayesian with a bounded family."""
 
+    @pytest.mark.slow
     def test_default_is_unchanged(self, low_death_data: AgeData) -> None:
         for build in (
             BirthDeathModel.piecewise_constant,
