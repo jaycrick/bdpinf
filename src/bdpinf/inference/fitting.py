@@ -1100,7 +1100,7 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
     n_starts: int | None = None,
     thorough: bool = False,
     perturb_std: float = 0.3,
-    seed: int | None = None,
+    seed: int | None = 0,
     tol: float = 1e-6,
     max_iter: int = 200,
     condition_on_survival: bool = True,
@@ -1143,7 +1143,9 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
     perturb_std : float
         Standard deviation of the unconstrained-scale perturbation.
     seed : int, optional
-        Seed for the perturbations.
+        Seed for the perturbed starts and the constrained post-step's retries.
+        The default ``0`` makes identical calls return identical results;
+        ``None`` draws fresh entropy.
     tol : float
         Convergence tolerance on the gradient norm per observation.
     max_iter : int

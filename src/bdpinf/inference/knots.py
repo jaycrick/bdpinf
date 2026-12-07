@@ -309,8 +309,26 @@ def _candidates(
     return rows
 
 
+def _child_seed(
+    seed: int | None, tag: int, taus: NDArray[np.float64] | None = None
+) -> int | None:
+    """Seed for one inner ``fit`` call, derived from ``seed``, a tag and the knots.
+
+    Derived from the call's identity (not a call counter), so the result does
+    not depend on evaluation order or on which worker process runs the call.
+    ``None`` stays ``None`` (unseeded).
+    """
+    if seed is None:
+        return None
+    key = [] if taus is None else [round(t * 1e6) for t in np.sort(taus)]
+    return int(np.random.SeedSequence([seed, tag, *key]).generate_state(1)[0])
+
+
 def _key(taus: NDArray[np.float64]) -> tuple[float, ...]:
     return tuple(float(t) for t in np.round(np.sort(taus), 9))
+
+
+_TAG_PROFILE, _TAG_JOINT, _TAG_FINAL, _TAG_POLISH = 1, 2, 3, 4
 
 
 @dataclasses.dataclass(frozen=True)
@@ -501,6 +519,7 @@ class _KnotSearch:
             job.model,
             constraints=Constraints(fixed=fixed, equal=job.user.equal),
             init=start,
+            seed=_child_seed(job.seed, _TAG_PROFILE, free),
             **{**job.fit_kwargs, "constrained": False, **extra},
         )
 
@@ -694,6 +713,7 @@ class _KnotSearch:
                     constraints=job.user,
                     init=start_natural,
                     compute_covariance=False,
+                    seed=_child_seed(job.seed, _TAG_JOINT, row),
                     **job.fit_kwargs,
                 )
             except ValueError:
@@ -771,6 +791,8 @@ def _polished(
     user: Constraints,
     chosen: FitResult,
     fit_kwargs: dict[str, Any],
+    *,
+    seed: int | None,
 ) -> FitResult:
     """Joint fit from ``chosen``, kept if it converges and is no worse."""
     knots = model.knots
@@ -784,6 +806,7 @@ def _polished(
                 model,
                 constraints=user,
                 init=chosen.natural,
+                seed=_child_seed(seed, _TAG_POLISH),
                 **fit_kwargs,
             )
         except ValueError:
@@ -807,7 +830,7 @@ def fit_knots(  # noqa: PLR0913
     n_candidates: int | None = None,
     n_polish: int | None = None,
     polish: bool = True,
-    seed: int | None = None,
+    seed: int | None = 0,
     starts: Sequence[ArrayLike] = (),
     start_rates: Sequence[ArrayLike | None] | None = None,
     **fit_kwargs: Any,
@@ -857,7 +880,11 @@ def fit_knots(  # noqa: PLR0913
         kept if it converges without lowering the likelihood.
         This gives knot standard errors for smooth rates.
     seed : int, optional
-        Seed for the Sobol sequence and differential evolution.
+        Seed for the Sobol sequence, differential evolution and every inner
+        :func:`~bdpinf.inference.fitting.fit` call (each gets its own seed
+        derived from this one and the call's placement), so the same inputs
+        and seed give identical results.
+        The default ``0`` is deterministic; ``None`` draws fresh entropy.
     starts : sequence of array-like, optional
         Extra placements of the *free* knots (one row of ``k`` times each,
         in any order).
@@ -942,10 +969,11 @@ def fit_knots(  # noqa: PLR0913
         model,
         constraints=Constraints(fixed=fixed, equal=user.equal),
         init=best_natural,
+        seed=_child_seed(seed, _TAG_FINAL),
         **fit_kwargs,
     )
     if polish:
-        chosen = _polished(data, model, user, chosen, fit_kwargs)
+        chosen = _polished(data, model, user, chosen, fit_kwargs, seed=seed)
     if chosen.log_likelihood < best_result.log_likelihood - 1e-6:
         logger.warning(
             "fit_knots: final fit log-likelihood %.6f is below the %s search "

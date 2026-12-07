@@ -14,6 +14,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `analysis`: recovery-study internals (`has_ages_in_each_epoch`, `extract_alive_ages`, `sample_single_epoch_ages`, `simulate_zero_birth_second_epoch`, `fit_zero_birth_replicate`) are no longer exported from the package; import them from their modules.
   `sample_age_vector`, `fit_replicate` and `sample_nested_ages` in `analysis.asymptotic_consistency` are private.
 
+### Fixed
+
+- `inference.fitting.fit` and `inference.knots.fit_knots` are deterministic by default: `seed` defaults to `0` (it was `None`, which left the constrained post-step's retry perturbations unseeded), and `fit_knots` gives every inner `fit` call (profile, joint, final and polish fits) its own seed derived from its `seed` and the call's placement.
+  Pass `seed=None` for fresh entropy.
+
 ### Removed
 
 - `visualization` (public package), including `save_chart`, `save_chart_html`, `display_svg`, `set_figure_dir`, `PTOLQUAL`, the figure manifest (`record_figure`, `prune_figures`, `scripts/prune_figures.sh`), `plot_creation_year_fit`, the Bayesian trace, prior-posterior and rate-band charts, `correlation_heatmap_chart`, `convergence_chart`, `rate_ci_panel` and the `save_multi_epoch_*` figures; `save_chart` no longer writes a figure manifest.
