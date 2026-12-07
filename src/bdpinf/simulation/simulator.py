@@ -46,6 +46,22 @@ def _as_scalar_float(value: object, *, name: str) -> float:
     return scalar_value
 
 
+def _validated_rates_and_time(
+    birth_rate: object, death_rate: object, max_time: object
+) -> tuple[float, float, float]:
+    """Return ``(birth_rate, death_rate, max_time)`` as positive floats."""
+    br = _as_scalar_float(birth_rate, name="birth_rate")
+    dr = _as_scalar_float(death_rate, name="death_rate")
+    mt = _as_scalar_float(max_time, name="max_time")
+    if br <= 0.0 or dr <= 0.0:
+        msg = "birth_rate and death_rate must be positive"
+        raise ValueError(msg)
+    if mt <= 0.0:
+        msg = "max_time must be positive"
+        raise ValueError(msg)
+    return br, dr, mt
+
+
 def _envelope_from_density_values(density_vals: np.ndarray) -> float:
     """Return the rejection envelope ``1.05 * max`` of density values on a grid."""
     if not np.all(np.isfinite(density_vals)):
@@ -347,16 +363,7 @@ def simulate_bdp_ages_from_distributions(
         RuntimeError: If rejection sampling cannot find an accepted draw.
 
     """
-    br = _as_scalar_float(birth_rate, name="birth_rate")
-    dr = _as_scalar_float(death_rate, name="death_rate")
-    mt = _as_scalar_float(max_time, name="max_time")
-
-    if br <= 0.0 or dr <= 0.0:
-        msg = "birth_rate and death_rate must be positive"
-        raise ValueError(msg)
-    if mt <= 0.0:
-        msg = "max_time must be positive"
-        raise ValueError(msg)
+    br, dr, mt = _validated_rates_and_time(birth_rate, death_rate, max_time)
 
     _b = jnp.array([br], dtype=jnp.float64)
     _d = jnp.array([dr], dtype=jnp.float64)
@@ -441,15 +448,7 @@ def simulate_bdp_ages_given_size(
             ``population_size`` is less than 1.
 
     """
-    br = _as_scalar_float(birth_rate, name="birth_rate")
-    dr = _as_scalar_float(death_rate, name="death_rate")
-    mt = _as_scalar_float(max_time, name="max_time")
-    if br <= 0.0 or dr <= 0.0:
-        msg = "birth_rate and death_rate must be positive"
-        raise ValueError(msg)
-    if mt <= 0.0:
-        msg = "max_time must be positive"
-        raise ValueError(msg)
+    br, dr, mt = _validated_rates_and_time(birth_rate, death_rate, max_time)
     if population_size < 1:
         msg = "population_size must be at least 1"
         raise ValueError(msg)

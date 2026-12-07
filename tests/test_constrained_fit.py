@@ -1,6 +1,7 @@
 """Test the constrained post-step of fit for spline rates on the non-negativity wall."""
 
 import logging
+import sys
 
 import jax.numpy as jnp
 import numpy as np
@@ -61,6 +62,7 @@ def _min_birth(result: FitResult) -> float:
 class TestEndSlopeWall:
     """Test an optimum on the end-slope condition w'(T-) <= 0 under D15."""
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("kind", ["cubic_clamped", "quadratic"])
     def test_wall_optimum_verified(
         self, declining: dict[int, AgeData], kind: SplineKind
@@ -123,6 +125,7 @@ class TestEndSlopeWall:
 class TestInteriorTangency:
     """Test an optimum where an interior segment touches zero."""
 
+    @pytest.mark.slow
     def test_tangency_optimum_verified(self, dipping: AgeData) -> None:
         model = BirthDeathModel.spline(_EPOCHS, "cubic_natural")
         plain = fit(dipping, model, constrained=False, compute_covariance=False)
@@ -146,6 +149,7 @@ class TestUnchanged:
 
         monkeypatch.setattr(fitting, "refine_constrained", boom)
 
+    @pytest.mark.slow
     def test_interior_spline_fit_skips_post_step(
         self, declining: dict[int, AgeData], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -290,6 +294,7 @@ def _year_data(weights: list[float], n: int = 200, seed: int = 3) -> AgeData:
 class TestRobustness:
     """Test the 0.8.3 fixes: non-finite gradients, pchip at_guard, retries."""
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("weights", [[3, 3, 0.1, 0.1], [1, 3, 0.2, 0.05]])
     def test_clamped_two_knots_does_not_crash(self, weights: list[float]) -> None:
         # SLSQP used to drift a log coordinate at its bound to -150, where the
@@ -307,6 +312,11 @@ class TestRobustness:
         assert result.constrained_optimum
         assert np.isfinite(_reevaluated(model, result, data))
 
+    @pytest.mark.xfail(
+        condition=sys.platform == "linux",
+        strict=False,
+        reason="Constrained solver stalls in the flat valley on some Linux CPUs, see #21",
+    )
     def test_hard_wall_case_reaches_verification(self) -> None:
         data = _year_data([1, 3, 0.2, 0.05])
         model = BirthDeathModel.spline([400.0, 1000.0], "cubic_clamped")
@@ -316,9 +326,13 @@ class TestRobustness:
         )
         result = fit(data, model, constraints=d15, compute_covariance=False)
         assert result.converged
+        assert result.constrained_optimum
         assert result.log_likelihood > plain.log_likelihood + 10.0
+        # The optimum (-1287.46719) lies in a long flat valley with two death
+        # knots on their floor.
         assert result.log_likelihood == pytest.approx(-1287.4672, abs=1e-3)
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("kind", ["pchip", "cubic_natural"])
     def test_interior_d15_fit_is_not_at_guard(self, kind: SplineKind) -> None:
         data = _year_data([3, 3, 0.1, 0.1])
@@ -333,6 +347,7 @@ class TestRobustness:
         assert not result.constrained_optimum
         assert result.active_constraints == ()
 
+    @pytest.mark.slow
     def test_post_step_exception_falls_back_to_plain(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:

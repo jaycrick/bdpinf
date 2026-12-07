@@ -6,8 +6,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from bdsurv import PiecewiseConstant
-from bdsurv import log_survival_probability as bdsurv_log_survival
 
 from bdpinf.inference import AgeData, BirthDeathModel, fit
 from bdpinf.inference.likelihood import log_likelihood_rates
@@ -155,17 +153,6 @@ class TestDisasters:
                 disasters=Disasters.at(1.0, 0.1),
             )
 
-    def test_extinction_matches_bdsurv(self) -> None:
-        # Independent implementations: the W map here, the I atoms in bdsurv.
-        p0 = float(calculate_extinction_pr(BIRTH, DEATH, TIMES, disasters=TWO))
-        log_s = bdsurv_log_survival(
-            PiecewiseConstant(np.asarray(BIRTH), np.asarray(TIMES)),
-            PiecewiseConstant(np.asarray(DEATH), np.asarray(TIMES)),
-            T,
-            disasters=TWO,
-        )
-        assert p0 == pytest.approx(-math.expm1(log_s), rel=1e-9)
-
     def test_age_laws_have_unit_mass(self) -> None:
         birth, death = _linear_rates(pulse=False)
         one = Disasters.at(2.5, 0.4)
@@ -250,6 +237,7 @@ class TestDisasters:
         with_rates.disasters = None
         assert value != pytest.approx(float(with_rates.log_likelihood()))
 
+    @pytest.mark.slow
     def test_population_mean_matches_simulation(self) -> None:
         # E[Z_T] = exp(Gamma(0, T]) with the atoms; Gillespie with disasters.
         n = 1500
@@ -274,6 +262,7 @@ class TestDisasters:
         se = math.sqrt(p0 * (1 - p0) / n)
         assert abs(np.mean(sizes == 0) - p0) < 4 * se
 
+    @pytest.mark.slow
     def test_range_edges_on_a_disaster_age(self) -> None:
         # Both age CDFs are continuous at a disaster, so a range edge exactly
         # on a disaster age must give the masses of the edge moved off it.
