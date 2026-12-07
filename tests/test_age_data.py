@@ -44,6 +44,13 @@ class TestAgeData:
         with pytest.raises(ValueError, match="population_sizes"):
             AgeData.from_groups([_AGES], 2.5, population_sizes=jnp.array([1, 2]))
 
+    def test_several_groups_need_spines(self) -> None:
+        groups = [_AGES, _AGES[:2]]
+        with pytest.raises(ValueError, match=r"one unknown spine.*list of AgeData"):
+            AgeData.from_groups(groups, 2.5)
+        assert AgeData.from_groups(groups, 2.5, is_ordered=True).ns.shape == (2,)
+        assert AgeData.from_groups(groups, 2.5, spine_ages=[2.5, 2.5]).ns.shape == (2,)
+
 
 class TestLogLikelihoodRates:
     """Test the rate-function likelihood against the epoch-array one."""

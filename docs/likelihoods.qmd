@@ -379,6 +379,7 @@ Each term is the single-dataset likelihood unchanged, and has its own
 Shared across the groups are every parameter in $\theta$ (so the rate functions are identical), the disasters, which belong to the model, and the observation time $T$.
 Nothing else couples the groups: there are no group-specific parameters and no random effects.
 A sequence of `AgeData` always carries one spine per group.
+`AgeData.from_groups` with several groups needs known spines (`is_ordered=True` or `spine_ages`); pooling several groups under one unknown spine raises `ValueError`, and a list of one `AgeData` per group is the way to marginalise one spine per group.
 Because the terms add, the order of the groups does not matter, and splitting known-spine data into groups gives the likelihood of the pooled data.
 
 `log_likelihood_rates`, `fit`, `fit_knots`, `profile_likelihood_interval`, `likelihood_surface` and `fit_bayesian` accept a list or tuple of `AgeData` in place of one.
