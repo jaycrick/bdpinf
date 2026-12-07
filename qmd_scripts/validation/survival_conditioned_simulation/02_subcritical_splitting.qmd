@@ -99,7 +99,7 @@ print(f"Replicates per level: {splitting_result.replicates.tolist()}")
 print(f"Attempts (1 + restarts): {splitting_result.n_attempts}")
 ```
 
-By default, splitting now returns all terminal survivors in
+By default, splitting returns all terminal survivors in
 `conditioned_trajectories`; `n_conditioned_trajectories` remains available as an
 explicit cap if you want fewer trajectories.
 
