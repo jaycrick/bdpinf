@@ -1,26 +1,10 @@
 """Tests for single-epoch analysis helper utilities."""
 
-from typing import Any
-
 import numpy as np
 import pandas as pd
 
-from bdpinf.analysis import (
-    extract_alive_ages,
-)
+from bdpinf.analysis.single_epoch import extract_alive_ages
 from bdpinf.process import BirthDeathProcess
-
-
-def _layer_mark_types(spec: dict[str, Any]) -> set[str]:
-    """Collect the mark-type strings from every layer of an Altair spec dict."""
-    marks: set[str] = set()
-    for layer in spec.get("layer", []):
-        mark = layer.get("mark")
-        if isinstance(mark, dict):
-            marks.add(mark["type"])
-        elif isinstance(mark, str):
-            marks.add(mark)
-    return marks
 
 
 class TestSingleEpochAnalysis:

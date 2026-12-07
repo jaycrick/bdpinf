@@ -42,6 +42,8 @@ from scipy.stats import PermutationMethod, anderson_ksamp, ks_2samp
 
 import bdpinf  # noqa: F401 — triggers jax_enable_x64  # pyright: ignore[reportUnusedImport]
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart
+from bdpinf._docs_plotting.altair_theme import PTOLQUAL
 from bdpinf.analysis import (
     density_histogram,
     proportion_not_at_upper,
@@ -60,8 +62,6 @@ from bdpinf.simulation import (
     simulate_birth_death_lifespans,
 )
 from bdpinf.utils import derive_worker_seeds
-from bdpinf.visualization import save_chart
-from bdpinf.visualization.altair_theme import PTOLQUAL
 
 figures_dir = find_project_root() / "figures" / "validation" / "multi_epoch"
 figures_dir.mkdir(parents=True, exist_ok=True)

@@ -5,7 +5,7 @@
 [![codecov](https://codecov.io/gh/jaycrick/bdpinf/graph/badge.svg)](https://codecov.io/gh/jaycrick/bdpinf)
 [![git3moji](https://img.shields.io/badge/git3moji-%E2%9A%A1%EF%B8%8F%F0%9F%90%9B%F0%9F%93%BA%F0%9F%91%AE%F0%9F%94%A4-fffad8.svg?style=flat-square)](https://robinpokorny.github.io/git3moji/)
 
-Inference, simulation, and visualisation for linear birth-death (branching)
+Inference and simulation for linear birth-death (branching)
 processes: MLE fitting (JAX, JIT-compiled) and Bayesian inference
 (NumPyro/NUTS) for single- and multi-epoch birth/death rates, exact-event and
 lifespan-at-birth simulators and multilevel splitting for rare-event
@@ -51,7 +51,7 @@ dependencies = ["bdpinf>=0.8.4"]
 bdpinf = { git = "https://github.com/jaycrick/bdpinf", tag = "v0.8.4" }
 ```
 
-For development (includes testing and documentation tools):
+For development (testing and documentation tools, including the Altair chart stack of the validation notebooks, which is the `docs` dependency group):
 
 ```sh
 uv sync --group dev
@@ -75,6 +75,18 @@ linear = fit(data, BirthDeathModel.piecewise_linear([250.0, 500.0]), init=result
 print(linear.params, linear.log_likelihood)
 ```
 
+Several independent datasets that share the rates (for example several works
+of one corpus, each with its own spine) are fitted together by passing a list of
+`AgeData`; their log-likelihoods add:
+
+```python
+groups = [AgeData.from_groups([ages], end_time=500.0) for ages in (ages_a, ages_b)]
+joint = fit(groups, BirthDeathModel.piecewise_constant([500.0]))
+print(
+    joint.group_log_likelihoods
+)  # one entry per group, summing to joint.log_likelihood
+```
+
 Render the research-notebook site (notebooks live under `qmd_scripts/`; output
 goes to `_output/`).
 This includes the slow, multi-chain Bayesian validation
@@ -95,18 +107,17 @@ uv run quarto render
   synthetic data with known ground-truth parameters
 - Exact-event (`simulate_birth_death`, constant or linear rates) and lifespan-at-birth
   simulators, plus survival-conditioned simulation (`simulate_contour_given_survival`,
-  `simulate_survival_splitting`), delegated to `bdsurv` 0.10.1
+  `simulate_survival_splitting`), delegated to `bdsurv` 0.12.0
   and returned as `BirthDeathProcess`
 - Known disasters (`models.disasters.Disasters`: at fixed times each individual
   alive dies with a given probability) in the exact likelihood, the fitters and
   every simulator (exact-event, lifespan, contour, splitting and era conditioning)
-- A shared Altair chart theme and export chokepoint (`visualization.save_chart`)
 
 ## Date-range uncertainty
 
 Interval-censored dates are handled by `AgeData.from_ranges` (the density is averaged over each range)
 and `simulation.age_sampling.sample_ages_in_ranges_with_spine`.
-The date-range KDE resampling and its bootstrap, which used to live here, are in the `nt-manuscripts` application repo.
+The date-range KDE resampling and its bootstrap are in the `nt-manuscripts` application repo.
 
 ## Development
 

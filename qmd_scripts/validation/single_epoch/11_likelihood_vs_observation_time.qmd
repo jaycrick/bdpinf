@@ -45,6 +45,11 @@ from IPython.display import display
 from itables import show as show_table
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import (
+    likelihood_surface_chart,
+    profile_likelihood_chart,
+    save_chart,
+)
 from bdpinf.inference import (
     AgeData,
     BirthDeathModel,
@@ -54,11 +59,6 @@ from bdpinf.inference import (
     profile_likelihood_interval,
 )
 from bdpinf.simulation import simulate_birth_death
-from bdpinf.visualization import (
-    likelihood_surface_chart,
-    profile_likelihood_chart,
-    save_chart,
-)
 
 figures_dir = find_project_root() / "figures" / "validation" / "single_epoch"
 figures_dir.mkdir(parents=True, exist_ok=True)

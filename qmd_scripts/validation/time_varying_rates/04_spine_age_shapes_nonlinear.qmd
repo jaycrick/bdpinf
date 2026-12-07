@@ -26,29 +26,29 @@ piecewise-exponential rates (linear on the log scale),
 quadratic and quadratic-spline rates,
 and sinusoidal rates.
 Conditional on at least one individual being alive at $T$,
-the spine age has a density on $(0,T)$ and an atom at $a=T$.
+the spine age has a density on $(0,T)$ and an atom at $a = T$.
 
 The notation is that of `01_spine_age_shapes.qmd`:
-$\gamma=\lambda-\mu$,
-$\Lambda(s,e]=\int_s^e\lambda$,
-$M(s,e]=\int_s^e\mu$,
-$\Gamma(s,e]=\Lambda(s,e]-M(s,e]$,
-$\mathcal W(b)=e^{\Gamma(0,b]}+\int_0^b\mu(t)\,e^{\Gamma(t,b]}\,dt$
-and $\pi(b)=1/\mathcal W(b)$.
-With $L_\mu(s,T)=\int_s^T\mu(t)\,e^{\Gamma(t,T]}\,dt$,
+$\gamma = \lambda - \mu$,
+$\Lambda(s,e] = \int_s^e\lambda$,
+$M(s,e] = \int_s^e\mu$,
+$\Gamma(s,e] = \Lambda(s,e] - M(s,e]$,
+$\mathcal W(b) = e^{\Gamma(0,b]} + \int_0^b\mu(t)\,e^{\Gamma(t,b]}\,dt$
+and $\pi(b) = 1/\mathcal W(b)$.
+With $L_\mu(s,T) = \int_s^T\mu(t)\,e^{\Gamma(t,T]}\,dt$,
 the spine density is
 
 $$
-  \Pr(A^*\in da)=\lambda(T-a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T-a,T)\,da,
+  \Pr(A^* \in da) = \lambda(T - a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T - a,T)\,da,
   \qquad
-  \Pr(A^*=T)=\mathcal W(T)\,e^{-\Lambda(0,T]}.
+  \Pr(A^* = T) = \mathcal W(T)\,e^{-\Lambda(0,T]}.
 $$
 
-Age and calendar time are mirrored, $a=T-\tau$,
-so a feature of a rate at calendar time $\tau$ shows up in the density at age $T-\tau$.
+Age and calendar time are mirrored, $a = T - \tau$,
+so a feature of a rate at calendar time $\tau$ shows up in the density at age $T - \tau$.
 Each panel below has the rates $\lambda(\tau)$ and $\mu(\tau)$ against calendar time on top
 and the spine density against age underneath.
-The atom at $a=T$ is drawn as a point on a stem;
+The atom at $a = T$ is drawn as a point on a stem;
 its height is a probability mass, not a density.
 
 ## Setup
@@ -66,6 +66,7 @@ from IPython.display import display
 from scipy.integrate import quad
 
 from bdpinf import find_project_root
+from bdpinf._docs_plotting import save_chart, scenario_row
 from bdpinf.models import (
     PiecewiseExponentialRate,
     PiecewiseQuadraticRate,
@@ -82,7 +83,6 @@ from bdpinf.models.rate_functions import (
     PiecewiseLinearRate,
     RateFunction,
 )
-from bdpinf.visualization import save_chart, scenario_row
 
 figures_dir = find_project_root() / "figures" / "validation" / "time_varying_rates"
 figures_dir.mkdir(parents=True, exist_ok=True)
@@ -156,14 +156,14 @@ def shape_summary(scenarios: dict[str, Scenario]) -> pd.DataFrame:
 
 In every table below,
 "mode age", "peak density", "density at a=T" and "local maxima" refer to the continuous part of the density on the plotting grid,
-and "atom mass" is $\Pr(A^*=T)$.
+and "atom mass" is $\Pr(A^* = T)$.
 
 ## Piecewise-exponential birth rate
 
 A piecewise-exponential rate is linear on the log scale within each epoch:
 on an epoch of length $d$ with end values $v_0$ and $v_1$ it is $v_0(v_1/v_0)^{(t-t_0)/d}$.
 It is positive, and continuous when the end value of one epoch is the start value of the next.
-Here the death rate is constant, $\mu=0.7$,
+Here the death rate is constant, $\mu = 0.7$,
 and only $\lambda$ changes.
 With one epoch, the exponential rate and the linear rate with the same end points
 differ only in the interpolation between the end points.
@@ -181,14 +181,14 @@ summary_exp_one = spine_figure(exp_one, "vtv04_exponential_one_epoch")
 display(summary_exp_one)
 ```
 
-In all four panels the density is zero at $a=0$ and has a single maximum.
+In all four panels the density is zero at $a = 0$ and has a single maximum.
 With a rising $\lambda$ the mode is at a young age (0.70 for the exponential rate, 0.77 for the linear rate) and the atom is large (0.426 and 0.356).
 With a falling $\lambda$ the mode is at an older age (2.14 and 1.65) and the atom is smaller (0.272 and 0.234).
 For the same end points the exponential rate lies below the straight line between them,
 and the tables show what that does:
 the mode moves by about 0.5 in age (falling case) and the atom by about 0.07 in mass (rising case).
 
-Two epochs, continuous at the knot $\tau=1.5$,
+Two epochs, continuous at the knot $\tau = 1.5$,
 give a hump (rise then fall) and a dip (fall then rise) in $\lambda$:
 
 ```{python}
@@ -207,10 +207,10 @@ summary_exp_two = spine_figure(exp_two, "vtv04_exponential_two_epochs")
 display(summary_exp_two)
 ```
 
-The kink of $\lambda$ at $\tau=1.5$ is a kink of the density at $a=T-1.5=1.5$.
+The kink of $\lambda$ at $\tau = 1.5$ is a kink of the density at $a = T - 1.5 = 1.5$.
 For the hump the density has a cusp-shaped peak there (height 0.501 at age 1.50) and falls steeply at older ages.
-For the dip the density has a local minimum at the kink and two local maxima, a low one at a young age and the higher one near the oldest ages (mode 2.89, density 0.379 at $a=T$),
-so the continuous part of the density does not drop towards $a=T$.
+For the dip the density has a local minimum at the kink and two local maxima, a low one at a young age and the higher one near the oldest ages (mode 2.89, density 0.379 at $a = T$),
+so the continuous part of the density does not drop towards $a = T$.
 
 ## Quadratic and quadratic-spline birth rate
 
@@ -221,7 +221,7 @@ With several epochs, `PiecewiseQuadraticRate.spline` builds the $C^1$ quadratic 
 the rate and its slope are continuous at the knots,
 and only the slope at time $0$ is free.
 As a comparison, the continuous piecewise-linear rate through the same knot values is drawn next to each spline.
-The death rate is again constant, $\mu=0.7$.
+The death rate is again constant, $\mu = 0.7$.
 
 ```{python}
 QUAD_ONE_EPOCH = {
@@ -243,10 +243,10 @@ display(summary_quad_one)
 ```
 
 The concave hump gives one mode, at age 1.08 (peak density 0.416), and the smallest atom of the three (0.262).
-That mode is younger than the mirror image of the peak of $\lambda$, which is at $a=1.5$.
+That mode is younger than the mirror image of the peak of $\lambda$, which is at $a = 1.5$.
 The skewed hump, whose $\lambda$ peaks slightly after the middle of $[0,T]$ and ends higher than it starts, has a similar single mode (age 1.07, peak 0.386).
 The convex dip has two local maxima, the higher at age 2.95, and the largest atom (0.383):
-the high birth rate near $\tau=0$ is mirrored at ages near $T$.
+the high birth rate near $\tau = 0$ is mirrored at ages near $T$.
 
 ```{python}
 SPLINE_EPOCHS = jnp.array([1.5, T])
@@ -286,7 +286,7 @@ display(summary_spline)
 display(pd.DataFrame(spline_extremes).round(3))
 ```
 
-The spline is smooth at $\tau=1.5$, so its density has no kink at $a=1.5$,
+The spline is smooth at $\tau = 1.5$, so its density has no kink at $a = 1.5$,
 while the piecewise-linear rate through the same knots gives a kink there.
 The table of extremes shows that the spline does not stay between its knot values:
 in the hump it rises above the middle knot (maximum 1.83 against 1.5) and in the dip it falls below it (minimum 0.37 against 0.4).
@@ -296,12 +296,12 @@ For the dip both densities have two local maxima, with the later one higher (mod
 
 ## Sinusoidal rates
 
-A sinusoidal rate is $m+A\sin(2\pi\tau/P+\varphi)$
-with mean $m\ge|A|$, amplitude $A$, period $P$ and phase $\varphi$.
+A sinusoidal rate is $m + A\sin(2\pi\tau/P + \varphi)$
+with mean $m \ge |A|$, amplitude $A$, period $P$ and phase $\varphi$.
 Its mean over a whole number of periods is $m$,
 so changing $P$ at fixed $m$ and $A$ changes how the births (or deaths) are spread over calendar time
 and not their average level.
-With $T=3$, a period of $P=3$ is one oscillation on $[0,T]$ and $P=0.5$ is six.
+With $T = 3$, a period of $P = 3$ is one oscillation on $[0,T]$ and $P = 0.5$ is six.
 
 ### Sinusoidal birth rate, constant death rate
 
@@ -323,12 +323,12 @@ display(summary_sine_birth)
 ```
 
 The density oscillates with the birth rate, at the mirrored ages.
-Its number of local maxima is 2, 4 and 7 for $P=3$, $1$ and $0.5$,
+Its number of local maxima is 2, 4 and 7 for $P = 3$, $1$ and $0.5$,
 which is one more than the number of oscillations of $\lambda$ on $[0,T]$ (1, 3 and 6);
 the extra one is a small bump at young ages.
 The peak density barely changes with the period (0.520, 0.514, 0.543),
 and the atom grows a little as the period shortens (0.243, 0.272, 0.282).
-Reducing the amplitude from 0.8 to 0.3 at $P=1$ lowers the peak to 0.368 and flattens the oscillations.
+Reducing the amplitude from 0.8 to 0.3 at $P = 1$ lowers the peak to 0.368 and flattens the oscillations.
 
 ### Constant birth rate, sinusoidal death rate
 
@@ -351,10 +351,10 @@ display(summary_sine_death)
 
 The oscillations are much weaker than for a sinusoidal birth rate:
 the density is a broad hump with ripples whose number grows as the period shrinks
-(2, 2 and 4 local maxima for $P=3$, $1$ and $0.5$).
+(2, 2 and 4 local maxima for $P = 3$, $1$ and $0.5$).
 In the density formula only $\lambda$ enters as a pointwise factor, which is consistent with this.
-The slowest oscillation ($P=3$) has the oldest mode (age 2.21) and the largest atom (0.327),
-while $P=1$ and $0.5$ put the mode at about age 1.
+The slowest oscillation ($P = 3$) has the oldest mode (age 2.21) and the largest atom (0.327),
+while $P = 1$ and $0.5$ put the mode at about age 1.
 
 ### Sinusoidal birth and death rates with different periods
 
@@ -377,8 +377,8 @@ display(summary_sine_both)
 With birth period 1 and death period 1.5 the density oscillates at the birth period (local maxima near ages 0.8, 1.7 and 2.7 in the figure),
 with the highest peak in the notebook (0.576 at age 1.68).
 With birth period 0.5 and death period 1.25 the density has six local maxima, the first four of similar height
-and the last two lower, towards $a=T$.
-With a slow birth rate ($P=3$) and a fast death rate ($P=0.6$, phase $\pi$),
+and the last two lower, towards $a = T$.
+With a slow birth rate ($P = 3$) and a fast death rate ($P = 0.6$, phase $\pi$),
 the density follows the slow birth rate, with a broad flat top between ages of about 1.5 and 2,
 a small bump at young ages, and the smallest atom of the notebook (0.204).
 
@@ -389,7 +389,7 @@ Each check has an `assert`, so rendering fails if one fails.
 
 1. Total mass: the spine CDF at $T$ (including the atom) and the non-spine CDF at $T$ both equal 1.
 2. An independent oracle for a few scenarios: the spine density equals
-   $\lambda(T-a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T-a,T)$,
+   $\lambda(T - a)\,e^{-\Lambda(T-a,T]}\,L_\mu(T - a,T)$,
    with $L_\mu$ computed by adaptive quadrature (`scipy.integrate.quad`)
    from the rates' own `integral` for $\Lambda$ and $\Gamma$,
    a different code path from the Gauss--Legendre segments used by the library.

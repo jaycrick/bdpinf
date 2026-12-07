@@ -125,7 +125,10 @@ AgeTerms = NestedTerms | GeneralTerms
 
 @functools.cache
 def _unit_rule(n_nodes: int) -> tuple[np.ndarray, np.ndarray]:
-    """Gauss-Legendre nodes and weights on ``[-1, 1]``, computed once per size."""
+    """Gauss-Legendre nodes and weights on ``[-1, 1]``, computed once per size.
+
+    Abramowitz and Stegun (1964), section 25.4 (Gauss quadrature, Legendre case).
+    """
     return np.polynomial.legendre.leggauss(n_nodes)
 
 
@@ -393,6 +396,10 @@ def _log_i_at(terms: GeneralTerms, s: jax.Array, k: jax.Array) -> jax.Array:
 
 def _log_w_at(terms: GeneralTerms, s: jax.Array, k: jax.Array) -> jax.Array:
     r"""$\ln\mathcal W(s)$ for ``s`` inside segment ``k``.
+
+    $\mathcal W = e^{\Gamma}(1 + I)$ is the paper's own notation; the odds
+    $I$ of extinction is Kendall's (1948) $\rho$ up to the notation (REF?:
+    Kendall (1948) equation number not verified).
 
     Formula and symbols: see the module docstring.
 

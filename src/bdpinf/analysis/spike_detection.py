@@ -1,13 +1,13 @@
 """Helpers for identifying and reproducing spike-driving fits."""
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from typing import Any, cast
 
 import numpy as np
 import pandas as pd
-
-MIN_VARIANCE_SAMPLE_SIZE = 2
+import scipy.stats
 
 
 def seed_from_parts(*parts: object) -> int:
@@ -56,6 +56,26 @@ def bootstrap_seed(replicate_seed: int) -> int:
     return seed_from_parts(replicate_seed, "bootstrap")
 
 
+_NAN_SUMMARY = {
+    "estimate": np.nan,
+    "ci_lower": np.nan,
+    "ci_upper": np.nan,
+    "ci_width": np.nan,
+}
+
+
+def _statistic_function(statistic: str) -> Callable[..., Any]:
+    """Return the axis-aware NumPy function for a named summary statistic."""
+    if statistic == "mean":
+        return np.mean
+    if statistic == "median":
+        return np.median
+    if statistic == "variance":
+        return partial(np.var, ddof=1)
+    msg = f"Unsupported statistic: {statistic}"
+    raise ValueError(msg)
+
+
 def bootstrap_percentile_ci(
     values: Sequence[float] | np.ndarray,
     *,
@@ -63,75 +83,43 @@ def bootstrap_percentile_ci(
     seed: int,
     statistic: str,
 ) -> dict[str, float]:
-    """Return a bootstrap percentile CI summary for a 1D sample."""
+    """Return a bootstrap percentile CI summary for a 1D sample.
+
+    The 95% interval is the 2.5% and 97.5% percentiles of ``bootstrap_samples``
+    resamples with replacement
+    (:func:`scipy.stats.bootstrap`, ``method="percentile"``).
+    ``statistic`` is ``"mean"``, ``"median"`` or ``"variance"`` (``ddof=1``).
+    Non-finite values are dropped; an empty sample, or a single value for the
+    variance, gives NaN.
+    """
+    func = _statistic_function(statistic)
     sample = np.asarray(values, dtype=np.float64)
     sample = sample[np.isfinite(sample)]
 
-    if sample.size == 0:
-        return {
-            "estimate": np.nan,
-            "ci_lower": np.nan,
-            "ci_upper": np.nan,
-            "ci_width": np.nan,
-        }
+    if sample.size == 0 or (statistic == "variance" and sample.size < 2):
+        return dict(_NAN_SUMMARY)
 
-    rng = np.random.default_rng(int(seed))
-    if statistic == "mean":
-        estimate = float(np.mean(sample))
-        boot_stats = np.array(
-            [
-                float(np.mean(rng.choice(sample, size=sample.size, replace=True)))
-                for _ in range(int(bootstrap_samples))
-            ],
-            dtype=np.float64,
-        )
-    elif statistic == "median":
-        estimate = float(np.median(sample))
-        boot_stats = np.array(
-            [
-                float(np.median(rng.choice(sample, size=sample.size, replace=True)))
-                for _ in range(int(bootstrap_samples))
-            ],
-            dtype=np.float64,
-        )
-    elif statistic == "variance":
-        if sample.size < MIN_VARIANCE_SAMPLE_SIZE:
-            return {
-                "estimate": np.nan,
-                "ci_lower": np.nan,
-                "ci_upper": np.nan,
-                "ci_width": np.nan,
-            }
-
-        estimate = float(np.var(sample, ddof=1))
-        boot_stats = np.array(
-            [
-                float(
-                    np.var(rng.choice(sample, size=sample.size, replace=True), ddof=1),
-                )
-                for _ in range(int(bootstrap_samples))
-            ],
-            dtype=np.float64,
-        )
+    estimate = float(func(sample))
+    if sample.size == 1:
+        # Every resample is the single observation, so the interval collapses.
+        ci_lower = ci_upper = estimate
     else:
-        msg = f"Unsupported statistic: {statistic}"
-        raise ValueError(msg)
-
-    finite_boot_stats = boot_stats[np.isfinite(boot_stats)]
-    if finite_boot_stats.size == 0:
-        return {
-            "estimate": estimate,
-            "ci_lower": np.nan,
-            "ci_upper": np.nan,
-            "ci_width": np.nan,
-        }
-
-    ci_lower, ci_upper = np.percentile(finite_boot_stats, [2.5, 97.5])
+        result = scipy.stats.bootstrap(
+            (sample,),
+            partial(func, axis=-1),
+            vectorized=True,
+            n_resamples=int(bootstrap_samples),
+            confidence_level=0.95,
+            method="percentile",
+            random_state=np.random.default_rng(int(seed)),
+        )
+        ci_lower = float(result.confidence_interval.low)
+        ci_upper = float(result.confidence_interval.high)
     return {
         "estimate": estimate,
-        "ci_lower": float(ci_lower),
-        "ci_upper": float(ci_upper),
-        "ci_width": float(ci_upper - ci_lower),
+        "ci_lower": ci_lower,
+        "ci_upper": ci_upper,
+        "ci_width": ci_upper - ci_lower,
     }
 
 

@@ -77,7 +77,7 @@ print(f"divergences: {single_fit_result.num_divergences}")
 ```
 
 ```{python}
-# Profile the fit using cProfile/pstats (replaces the %%prun cell magic)
+# Profile the fit using cProfile/pstats (the script form of the %%prun cell magic)
 import cProfile
 import io
 import pstats
