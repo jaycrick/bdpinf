@@ -256,6 +256,13 @@ class AgeData:
     ) -> "AgeData":
         """Build from age arrays per group.
 
+        Several groups need their spines: pass ``is_ordered=True`` or
+        ``spine_ages``.
+        Pooling several groups under one unknown spine is not supported; for
+        one marginalised spine per group, pass a list of ``AgeData`` (one per
+        group) to the likelihood and the fitters (section "Independent groups"
+        of ``docs/likelihoods.qmd``).
+
         Parameters
         ----------
         list_of_ages : list of array-like
@@ -276,7 +283,8 @@ class AgeData:
         ------
         ValueError
             If all groups are empty, ``population_sizes`` has the wrong length,
-            or ages fall outside ``[0, end_time]``.
+            ages fall outside ``[0, end_time]``, or several groups are given
+            with neither ``is_ordered=True`` nor ``spine_ages``.
 
         """
         if end_time <= 0:
@@ -287,6 +295,15 @@ class AgeData:
         groups = [np.asarray(a, dtype=np.float64).reshape(-1) for a in list_of_ages]
         if not any(len(g) > 0 for g in groups):
             msg = "No valid data points for fitting"
+            raise ValueError(msg)
+        if len(groups) > 1 and not is_ordered and spine_ages is None:
+            msg = (
+                "Pooling several groups under one unknown spine is not supported. "
+                "Pass is_ordered=True or spine_ages, or pass a list of AgeData, one "
+                "per group (for example [AgeData.from_groups([a], T) for a in "
+                "groups]), to the likelihood or the fitters for one marginalised "
+                "spine per group."
+            )
             raise ValueError(msg)
         if population_sizes is not None:
             ns = np.asarray(population_sizes, dtype=np.int32).reshape(-1)
