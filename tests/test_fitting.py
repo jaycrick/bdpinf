@@ -1035,7 +1035,14 @@ class TestRecordedFits:
         data, model, kwargs = _pin_case(name)
         result = fit(data, model, **kwargs)
         pin = _FIT_PINS[name]
+        # Pins were recorded on macOS.  Log-likelihood, parameters and free
+        # values agree with Linux to 1e-10.  Quantities built from the Hessian
+        # differ by up to 2.3e-9 relative across platforms (BLAS and XLA
+        # rounding), and the near-zero smallest Hessian eigenvalue by 2e-8
+        # absolute, so those tolerances sit 40-50x above the observed gap.
         tol = {"rtol": 1e-10, "atol": 1e-12}
+        hessian_tol = {"rtol": 1e-7, "atol": 1e-12}
+        eig_tol = {"rtol": 1e-7, "atol": 1e-6}
         np.testing.assert_allclose(result.log_likelihood, pin["ll"], rtol=1e-10)
         assert list(result.params) == list(pin["params"])
         np.testing.assert_allclose(
@@ -1047,7 +1054,9 @@ class TestRecordedFits:
             assert result.min_hessian_eig is None
         else:
             assert result.min_hessian_eig is not None
-            np.testing.assert_allclose(result.min_hessian_eig, pin["min_eig"], **tol)
+            np.testing.assert_allclose(
+                result.min_hessian_eig, pin["min_eig"], **eig_tol
+            )
         np.testing.assert_allclose(result.score_norm, pin["score_norm"], **tol)
         assert result.n_iter == pin["n_iter"]
         assert result.n_function_evals == pin["n_evals"]
@@ -1070,7 +1079,7 @@ class TestRecordedFits:
                 assert got_cov is None
             else:
                 assert got_cov is not None
-                np.testing.assert_allclose(got_cov, pin[key], **tol)
+                np.testing.assert_allclose(got_cov, pin[key], **hessian_tol)
         np.testing.assert_allclose(result.free_values, pin["free_values"], **tol)
         if "history" in pin:
             np.testing.assert_allclose(result.nll_history, pin["history"], rtol=1e-10)
