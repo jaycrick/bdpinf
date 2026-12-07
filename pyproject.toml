@@ -40,6 +40,7 @@ dev = [
   {include-group = "docs"},
   "basedpyright>=1.22.0",
   "great-docs>=0.14.0",
+  "hypothesis>=6.170.32",
   "isort>=8.0.0",
   "joblib-stubs>=1.5.3.1.20260117",
   "jupyter-cache>=1.0.1",
@@ -54,7 +55,7 @@ dev = [
   "ruff>=0.15.1",
   "scipy-stubs>=1.17.0.2",
   "typer>=0.24.1",
-  "typing-extensions>=4.15.0"
+  "typing-extensions>=4.15.0",
 ]
 
 [tool.isort]

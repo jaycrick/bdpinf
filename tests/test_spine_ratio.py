@@ -4,9 +4,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from bdsurv import PiecewiseConstant
-from bdsurv.contour_conditioned import _log_spine_weights  # pyright: ignore[reportPrivateUsage]
-from bdsurv.rates import resolve_rates
 
 from bdpinf.models import math_general as mg
 from bdpinf.models import math_nested as mn
@@ -76,23 +73,6 @@ class TestSpineRatio:
         )
         expected = mn.log_nested_w_minus_one(terms) + mn.log_extinction_odds(terms)
         np.testing.assert_allclose(log_ratio[0], expected, rtol=1e-12)
-
-    def test_proportional_to_bdsurv_spine_weights(self) -> None:
-        birth, death, times = _pc([1.2, 0.8], [0.4, 0.6])
-        terms = mn.nested_terms(birth, death, times, disasters=_DISASTERS)
-        # bdsurv takes I at a disaster time as the right limit, bdpinf as the
-        # left (issue #14), so ages born exactly at t_d are left out.
-        ages = _AGES[:-2]
-        _, log_ratio = mg.non_spine_log_density_and_spine_ratio(terms, ages)
-        b, d, horizon = resolve_rates(
-            PiecewiseConstant(np.asarray(birth), np.asarray(times)),
-            PiecewiseConstant(np.asarray(death), np.asarray(times)),
-            _END,
-        )
-        weights = _log_spine_weights(b, d, horizon, list(np.asarray(ages)), _DISASTERS)
-        np.testing.assert_allclose(
-            log_ratio - mn.log_nested_w_minus_one(terms), weights, rtol=1e-9
-        )
 
     def test_gradient_matches_two_densities(self) -> None:
         def loss(values: jax.Array, *, fused: bool) -> jax.Array:

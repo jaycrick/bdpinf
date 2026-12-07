@@ -62,6 +62,13 @@ Docstrings are NumPy style.
 Write maths as `$...$` or `$$...$$` inside a raw docstring (`r"""..."""`); Sphinx `:math:` roles are not translated under `parser: numpy`.
 Cite the accompanying paper as `[paper: Theorem ?]` until its numbering is fixed (search for `[paper:`).
 
+## Maths shared with bdsurv
+
+Some formulas are implemented twice, in JAX here and in NumPy in `bdsurv`: piecewise-constant and piecewise-linear rates, the closed-form extinction probability, the log-space Gauss-Legendre integral, the extinction odds $I(t)$ with disasters, the disaster log-sum, the spine weights, and the logistic, power, log-logistic, Lomax and spline rates.
+`tests/test_bdsurv_equivalence.py` checks each pair in one table: a row holds the bdpinf callable, its bdsurv twin, a hypothesis strategy for the inputs and a tolerance.
+Any maths implemented in both packages needs a row there, and a failing row names the pair and prints the inputs.
+At a disaster time $t_d$ itself, bdpinf takes the left limit of $I$ and bdsurv the right limit (issue #14); `test_disaster_time_limit_convention` pins this, and the rows compare away from $t_d$.
+
 ## Pull requests
 
 - One bundled commit per logical change (code, tests and docs together).
