@@ -17,10 +17,12 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from bdsurv import (
+    GompertzHazard,
     LogisticHazard,
     LogLogisticHazard,
     LomaxHazard,
     PiecewiseConstant,
+    PiecewiseHazard,
     PiecewiseLinear,
     PowerHazard,
     SumHazard,
@@ -51,6 +53,7 @@ from bdpinf.models.rate_functions import (
     LomaxRate,
     PiecewiseConstantRate,
     PiecewiseCubicRate,
+    PiecewiseExponentialRate,
     PiecewiseLinearRate,
     PiecewiseQuadraticRate,
     PowerRate,
@@ -123,26 +126,34 @@ _SURVIVAL_EDGE_CASES = [
     (0.9, 1.0, 50.0),
     (1.0, 2.0, 20.0),
     (1.0, 10.0, 100.0),  # deep subcritical: 1 - P0 is tiny
-    (0.5, 0.5, 4.0),  # critical
-    (0.5 - 1e-6, 0.5, 4.0),  # just below critical
-    (0.5 + 1e-6, 0.5, 4.0),  # just above critical
     (2.0, 0.5, 3.0),  # supercritical
     (0.05, 1.0, 0.1),  # short horizon
 ]
 
 
+def _as_case(birth: float, death: float, time: float) -> Case:
+    return {"birth": birth, "death": death, "time": time}
+
+
 def _constant_rate_cases() -> Strategy:
-    random = st.fixed_dictionaries(
-        {
-            "birth": st.floats(0.01, 5.0),
-            "death": st.floats(0.01, 5.0),
-            "time": st.floats(0.1, 100.0),
-        }
+    """Constant rates well away from the critical case ``birth == death``."""
+    random = st.builds(
+        _as_case, st.floats(0.01, 5.0), st.floats(0.01, 5.0), st.floats(0.1, 100.0)
+    ).filter(lambda c: abs(c["birth"] - c["death"]) > 0.01 * c["death"])
+    return st.one_of(
+        random, st.sampled_from(_SURVIVAL_EDGE_CASES).map(lambda c: _as_case(*c))
     )
-    edge = st.sampled_from(_SURVIVAL_EDGE_CASES).map(
-        lambda c: {"birth": c[0], "death": c[1], "time": c[2]}
+
+
+def _near_critical_cases() -> Strategy:
+    """Constant rates with ``birth`` within 1e-3 (relative) of ``death``, or equal."""
+    ratio = st.one_of(st.just(0.0), st.floats(1e-9, 1e-3), st.floats(-1e-3, -1e-9))
+    return st.builds(
+        lambda death, delta, time: _as_case(death * (1.0 + delta), death, time),
+        st.floats(0.05, 3.0),
+        ratio,
+        st.floats(0.1, 60.0),
     )
-    return st.one_of(random, edge)
 
 
 @st.composite
@@ -543,6 +554,57 @@ def _spline_sv(case: Case, *, kind: str, cumulative: bool) -> np.ndarray:
     )
 
 
+@st.composite
+def _exponential_cases(draw: st.DrawFn) -> Case:
+    case = draw(_epochs(linear=True, positive=True))
+    fractions = np.array(draw(_float_list(_FRACTION, case["n"])))
+    case["t"] = case["starts"] + fractions * (case["ends"] - case["starts"])
+    return case
+
+
+def _exponential_pinf(case: Case, *, cumulative: bool) -> np.ndarray:
+    rate = PiecewiseExponentialRate(
+        jnp.asarray(case["v0"]), jnp.asarray(case["v1"]), jnp.asarray(case["ends"])
+    )
+    t = jnp.asarray(case["t"])
+    return np.asarray(rate.integral(jnp.zeros_like(t), t) if cumulative else rate(t))
+
+
+def _exponential_sv(case: Case, *, cumulative: bool) -> np.ndarray:
+    widths = case["ends"] - case["starts"]
+    growth = np.log(case["v1"] / case["v0"]) / widths
+    hazard = PiecewiseHazard(
+        [GompertzHazard(a, b) for a, b in zip(case["v0"], growth, strict=True)],
+        case["ends"],
+    )
+    return np.asarray(
+        hazard.cumulative_hazard(case["t"]) if cumulative else hazard.hazard(case["t"])
+    )
+
+
+@st.composite
+def _gompertz_cases(draw: st.DrawFn) -> Case:
+    return {
+        "a": draw(st.floats(0.05, 3.0)),
+        "b": draw(st.floats(-1.5, 1.5)),
+        "horizon": 10.0,
+        "t": np.array(draw(_float_list(st.floats(0.0, 10.0), 5))),
+    }
+
+
+def _gompertz_pinf(case: Case, *, cumulative: bool) -> np.ndarray:
+    rate = PiecewiseExponentialRate.gompertz(case["a"], case["b"], case["horizon"])
+    t = jnp.asarray(case["t"])
+    return np.asarray(rate.integral(jnp.zeros_like(t), t) if cumulative else rate(t))
+
+
+def _gompertz_sv(case: Case, *, cumulative: bool) -> np.ndarray:
+    hazard = GompertzHazard(case["a"], case["b"])
+    return np.asarray(
+        hazard.cumulative_hazard(case["t"]) if cumulative else hazard.hazard(case["t"])
+    )
+
+
 # --------------------------------------------------------------------------
 # The table
 # --------------------------------------------------------------------------
@@ -592,6 +654,12 @@ def _parametric_rows() -> list[Row]:
                 _shape_scale_pinf, _shape_scale_sv, family=family, cumulative=cumulative
             )
             rows.append(Row(f"{family}_{label}", pinf, sv, _shape_scale_cases(), **tol))
+        pinf, sv = _paired(_gompertz_pinf, _gompertz_sv, cumulative=cumulative)
+        rows.append(Row(f"gompertz_{label}", pinf, sv, _gompertz_cases(), **tol))
+        pinf, sv = _paired(_exponential_pinf, _exponential_sv, cumulative=cumulative)
+        rows.append(
+            Row(f"piecewise_exponential_{label}", pinf, sv, _exponential_cases(), **tol)
+        )
         for kind in ("quadratic", "cubic_natural", "cubic_pchip"):
             pinf, sv = _paired(
                 _spline_pinf, _spline_sv, kind=kind, cumulative=cumulative
@@ -649,14 +717,25 @@ def _build_rows() -> list[Row]:
             _extinction_pinf,
             _extinction_sv,
             _constant_rate_cases(),
-            rtol=1e-6,
-            atol=1e-8,
+            rtol=1e-9,
+            atol=1e-12,
+        ),
+        # Near criticality both closed forms divide small differences
+        # (birth - death), losing digits differently, so this row gets a margin of one digit.
+        Row(
+            "constant_rate_extinction_probability_near_critical",
+            _extinction_pinf,
+            _extinction_sv,
+            _near_critical_cases(),
+            rtol=1e-8,
+            atol=1e-10,
+            examples=40,
         ),
         Row(
             "constant_rate_log_survival",
             _log_survival_pinf,
             _log_survival_sv,
-            _constant_rate_cases(),
+            st.one_of(_constant_rate_cases(), _near_critical_cases()),
             rtol=1e-8,
             atol=1e-9,
         ),
