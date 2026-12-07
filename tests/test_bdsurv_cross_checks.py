@@ -189,6 +189,7 @@ class TestSimulatedExtinctionFrequency:
         se = math.sqrt(expected * (1.0 - expected) / n)
         assert abs(np.mean(extinct) - expected) < N_STANDARD_ERRORS * se
 
+    @pytest.mark.slow
     def test_lifespans_simulator(self) -> None:
         extinct = [
             not simulate_birth_death_lifespans(

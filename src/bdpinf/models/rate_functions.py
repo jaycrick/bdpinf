@@ -31,7 +31,7 @@ All are JAX pytrees, so they can be passed through ``jit``/``grad``.
 
 import dataclasses
 from collections.abc import Sequence
-from typing import Protocol, cast, runtime_checkable
+from typing import Any, Protocol, cast, runtime_checkable
 
 import jax
 import jax.numpy as jnp
@@ -1438,6 +1438,14 @@ def _check_finite(**named: object) -> None:
             raise ValueError(f"{name} must be finite")
 
 
+def _coerce_shape_scale(rate: Any) -> None:
+    """Coerce ``shape``, ``scale`` and ``end_time`` of a frozen rate and validate."""
+    object.__setattr__(rate, "shape", _as_f64(rate.shape))
+    object.__setattr__(rate, "scale", _as_f64(rate.scale))
+    object.__setattr__(rate, "end_time", _check_end_time(rate.end_time))
+    _check_positive(shape=rate.shape, scale=rate.scale)
+
+
 def _check_positive(**named: object) -> None:
     """Concrete values only: every entry finite and strictly positive."""
     for name, v in named.items():
@@ -1583,10 +1591,7 @@ class LogLogisticRate:
 
     def __post_init__(self) -> None:
         """Coerce, and validate concrete inputs."""
-        object.__setattr__(self, "shape", _as_f64(self.shape))
-        object.__setattr__(self, "scale", _as_f64(self.scale))
-        object.__setattr__(self, "end_time", _check_end_time(self.end_time))
-        _check_positive(shape=self.shape, scale=self.scale)
+        _coerce_shape_scale(self)
 
     @property
     def breakpoints(self) -> jax.Array:
@@ -1650,10 +1655,7 @@ class LomaxRate:
 
     def __post_init__(self) -> None:
         """Coerce, and validate concrete inputs."""
-        object.__setattr__(self, "shape", _as_f64(self.shape))
-        object.__setattr__(self, "scale", _as_f64(self.scale))
-        object.__setattr__(self, "end_time", _check_end_time(self.end_time))
-        _check_positive(shape=self.shape, scale=self.scale)
+        _coerce_shape_scale(self)
 
     @property
     def breakpoints(self) -> jax.Array:

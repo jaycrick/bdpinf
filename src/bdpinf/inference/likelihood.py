@@ -6,6 +6,7 @@ birth-death process models, used in parameter fitting and model evaluation.
 
 import dataclasses
 import warnings
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, NamedTuple
 
 import jax
@@ -255,6 +256,13 @@ class AgeData:
     ) -> "AgeData":
         """Build from age arrays per group.
 
+        Several groups need their spines: pass ``is_ordered=True`` or
+        ``spine_ages``.
+        Pooling several groups under one unknown spine is not supported; for
+        one marginalised spine per group, pass a list of ``AgeData`` (one per
+        group) to the likelihood and the fitters (section "Independent groups"
+        of ``docs/likelihoods.qmd``).
+
         Parameters
         ----------
         list_of_ages : list of array-like
@@ -275,7 +283,8 @@ class AgeData:
         ------
         ValueError
             If all groups are empty, ``population_sizes`` has the wrong length,
-            or ages fall outside ``[0, end_time]``.
+            ages fall outside ``[0, end_time]``, or several groups are given
+            with neither ``is_ordered=True`` nor ``spine_ages``.
 
         """
         if end_time <= 0:
@@ -286,6 +295,15 @@ class AgeData:
         groups = [np.asarray(a, dtype=np.float64).reshape(-1) for a in list_of_ages]
         if not any(len(g) > 0 for g in groups):
             msg = "No valid data points for fitting"
+            raise ValueError(msg)
+        if len(groups) > 1 and not is_ordered and spine_ages is None:
+            msg = (
+                "Pooling several groups under one unknown spine is not supported. "
+                "Pass is_ordered=True or spine_ages, or pass a list of AgeData, one "
+                "per group (for example [AgeData.from_groups([a], T) for a in "
+                "groups]), to the likelihood or the fitters for one marginalised "
+                "spine per group."
+            )
             raise ValueError(msg)
         if population_sizes is not None:
             ns = np.asarray(population_sizes, dtype=np.int32).reshape(-1)
@@ -509,8 +527,328 @@ def _guarded(rate: RateFunction) -> tuple[RateFunction, jax.Array]:
     return rate.flat_unless(ok), ok  # type: ignore[attr-defined]
 
 
+def as_groups(data: AgeData | Sequence[AgeData]) -> tuple[AgeData, ...]:
+    """Return the independent groups of ``data`` as a tuple.
+
+    A bare :class:`AgeData` is one group.
+    Any other iterable is read as a sequence of groups.
+
+    Raises
+    ------
+    ValueError
+        If the sequence is empty, an element is not an :class:`AgeData`, or the
+        groups' ``end_time`` values differ.
+        The message names the offending group index.
+    """
+    if isinstance(data, AgeData):
+        return (data,)
+    try:
+        items: tuple[object, ...] = tuple(data)
+    except TypeError as error:
+        msg = f"data must be an AgeData or a sequence of AgeData, not {type(data)!r}"
+        raise ValueError(msg) from error
+    if not items:
+        msg = "data is an empty sequence: give at least one AgeData group"
+        raise ValueError(msg)
+    groups: list[AgeData] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, AgeData):  # pyright: ignore[reportUnnecessaryIsInstance]
+            msg = f"Group {index} is a {type(item).__name__}, not an AgeData"
+            raise ValueError(msg)
+        if groups and not np.isclose(item.end_time, groups[0].end_time):
+            msg = (
+                f"Group {index} has end_time {item.end_time}, "
+                f"but group 0 has {groups[0].end_time}: all groups share one window"
+            )
+            raise ValueError(msg)
+        groups.append(item)
+    return tuple(groups)
+
+
+def check_groups_conditioning(
+    groups: Sequence[AgeData], condition_on_survival: bool
+) -> None:
+    """Run :func:`check_conditioning` on every group, naming the failing index."""
+    for index, group in enumerate(groups):
+        try:
+            check_conditioning(group.initial_population, condition_on_survival)
+        except ValueError as error:
+            if len(groups) == 1:
+                raise
+            msg = f"Group {index}: {error}"
+            raise ValueError(msg) from error
+
+
+@dataclasses.dataclass(frozen=True)
+class GroupBatch:
+    """Independent groups of one kind, stacked along a leading axis.
+
+    Every group in a batch has the same static structure (spine known or not,
+    interval-censored or not, number of founders, array lengths other than the
+    number of ages) and its age arrays are padded to a common length,
+    so one traced program, vmapped over the leading axis, evaluates all of them.
+    Built by :func:`stack_groups`.
+    A pytree, so it passes through ``jax.jit`` as an argument:
+    a different group count or length retraces the same program.
+
+    Attributes
+    ----------
+    non_spine, spine, ns, n_valid, upper, weights : jax.Array
+        The per-group arrays of :class:`AgeData`, each with one leading entry
+        per group (``upper`` and ``weights`` have length 0 unless the batch
+        holds ranges; ``n_valid`` counts the genuine entries of ``non_spine``).
+    has_spine, use_unknown_spine, has_ranges : bool
+        Static structure shared by the groups.
+    initial_population : int
+        Founders at time 0, shared by the groups.
+    positions : tuple[int, ...]
+        Index of each stacked group in the caller's sequence.
+    """
+
+    non_spine: jax.Array
+    spine: jax.Array
+    ns: jax.Array
+    n_valid: jax.Array
+    upper: jax.Array
+    weights: jax.Array
+    has_spine: bool
+    use_unknown_spine: bool
+    initial_population: int
+    has_ranges: bool
+    positions: tuple[int, ...]
+
+
+jax.tree_util.register_dataclass(
+    GroupBatch,
+    data_fields=["non_spine", "spine", "ns", "n_valid", "upper", "weights"],
+    meta_fields=[
+        "has_spine",
+        "use_unknown_spine",
+        "initial_population",
+        "has_ranges",
+        "positions",
+    ],
+)
+
+
+def _is_traced(*arrays: object) -> bool:
+    return any(isinstance(a, jax.core.Tracer) for a in arrays)
+
+
+_KindKey = tuple[bool, bool, int, bool, int, int, bool]
+
+
+def stack_groups(
+    groups: Sequence[AgeData], bucket: Callable[[int], int] | None = None
+) -> tuple[GroupBatch, ...]:
+    """Stack ``groups`` into one :class:`GroupBatch` per kind.
+
+    Groups of one kind are padded to the length of the longest (or, with
+    ``bucket``, to ``bucket(longest)``) with entries that are masked out of the
+    likelihood, so the number of batches, and hence of compilations, depends on
+    the number of distinct kinds and not on the number of groups.
+    Host-side (NumPy) unless a group holds traced arrays.
+    """
+    kinds: dict[_KindKey, list[int]] = {}
+    for index, g in enumerate(groups):
+        key: _KindKey = (
+            g.spine_ages is not None,
+            g.use_unknown_spine,
+            g.initial_population,
+            g.upper_ages is not None and g.weights is not None,
+            0 if g.spine_ages is None else len(g.spine_ages),
+            len(g.ns),
+            len(g.non_spine_ages) == 0,
+        )
+        kinds.setdefault(key, []).append(index)
+    return tuple(
+        _stack_kind(key, [groups[i] for i in members], members, bucket)
+        for key, members in kinds.items()
+    )
+
+
+def _stack_kind(
+    key: _KindKey,
+    gs: list[AgeData],
+    members: list[int],
+    bucket: Callable[[int], int] | None,
+) -> GroupBatch:
+    has_spine, unknown, n_init, has_ranges, _, _, _ = key
+    traced = _is_traced(
+        *[a for g in gs for a in (g.non_spine_ages, g.upper_ages, g.n_non_spine)]
+    )
+    xp: Any = jnp if traced else np
+    longest = max(len(g.non_spine_ages) for g in gs)
+    size = bucket(longest) if bucket is not None and longest > 0 else longest
+
+    def pad(a: object, fill: float) -> Any:
+        arr = xp.asarray(a, dtype=xp.float64)
+        return xp.concatenate([arr, xp.full(size - len(arr), fill, xp.float64)])
+
+    non_spine = xp.stack([pad(g.non_spine_ages, 0.5 * g.end_time) for g in gs])
+    empty = xp.zeros((len(gs), 0), xp.float64)
+    upper, weights = empty, empty
+    if has_ranges:
+        upper = xp.stack([pad(g.upper_ages, 0.5 * g.end_time + 1.0) for g in gs])
+        weights = xp.stack([pad(g.weights, 0.0) for g in gs])
+    spine = (
+        xp.stack([xp.asarray(g.spine_ages, dtype=xp.float64) for g in gs])
+        if has_spine
+        else empty
+    )
+    n_valid = xp.stack(
+        [
+            xp.asarray(
+                len(g.non_spine_ages) if g.n_non_spine is None else g.n_non_spine
+            )
+            for g in gs
+        ]
+    )
+    return GroupBatch(
+        non_spine=jnp.asarray(non_spine),
+        spine=jnp.asarray(spine),
+        ns=jnp.asarray(xp.stack([xp.asarray(g.ns) for g in gs])),
+        n_valid=jnp.asarray(n_valid),
+        upper=jnp.asarray(upper),
+        weights=jnp.asarray(weights),
+        has_spine=has_spine,
+        use_unknown_spine=unknown,
+        initial_population=n_init,
+        has_ranges=has_ranges,
+        positions=tuple(members),
+    )
+
+
+def _batch_log_likelihoods(
+    terms: AgeTerms, batch: GroupBatch, *, condition_on_survival: bool
+) -> jax.Array:
+    """Per-group log-likelihoods of one batch, vmapped over its leading axis."""
+
+    def one(arrays: tuple[jax.Array, ...]) -> jax.Array:
+        ns, non_spine, spine, n_valid, upper, weights = arrays
+        if batch.has_ranges:
+            return _range_log_likelihood(
+                terms,
+                non_spine,
+                upper,
+                weights,
+                ns,
+                initial_population=batch.initial_population,
+                condition_on_survival=condition_on_survival,
+            )
+        return _log_likelihood_core(
+            terms,
+            non_spine,
+            spine if batch.has_spine else None,
+            ns,
+            initial_population=batch.initial_population,
+            condition_on_survival=condition_on_survival,
+            use_unknown_spine_marginal=batch.use_unknown_spine,
+            n_valid=n_valid,
+        )
+
+    arrays = (
+        batch.ns,
+        batch.non_spine,
+        batch.spine,
+        batch.n_valid,
+        batch.upper,
+        batch.weights,
+    )
+    return jax.vmap(one)(arrays)
+
+
+def batch_log_likelihoods(
+    batches: Sequence[GroupBatch],
+    birth: RateFunction,
+    death: RateFunction,
+    *,
+    condition_on_survival: bool = True,
+    n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
+) -> jax.Array:
+    """Return the log-likelihood of every stacked group, in the caller's order.
+
+    The rate-dependent terms (:func:`~bdpinf.models.math_general.terms_for`)
+    are built once and shared by every group of every batch.
+    """
+    safe_birth, birth_ok = _guarded(birth)
+    safe_death, death_ok = _guarded(death)
+    terms = terms_for(safe_birth, safe_death, n_nodes=n_nodes, disasters=disasters)
+    parts = [
+        _batch_log_likelihoods(terms, b, condition_on_survival=condition_on_survival)
+        for b in batches
+    ]
+    values = parts[0] if len(parts) == 1 else jnp.concatenate(parts)
+    positions = np.concatenate([b.positions for b in batches]).astype(np.int64)
+    if not np.array_equal(positions, np.arange(len(positions))):
+        values = values[np.argsort(positions)]
+    return jnp.where(birth_ok & death_ok, values, -jnp.inf)
+
+
+def group_log_likelihoods(
+    data: AgeData | Sequence[AgeData],
+    birth: RateFunction,
+    death: RateFunction,
+    *,
+    condition_on_survival: bool = True,
+    n_nodes: int = DEFAULT_NODES,
+    disasters: Disasters | None = None,
+) -> jax.Array:
+    r"""Log-likelihood of each independent group, $\ell_1(\theta; D_g)$.
+
+    Entry $g$ is :func:`log_likelihood_rates` of the $g$-th group alone, under
+    the shared ``birth`` and ``death`` rates, ``disasters`` and observation time.
+    Their sum is the log-likelihood of the whole sequence (section
+    "Independent groups" of ``docs/likelihoods.qmd``).
+    Differentiable and safe under ``jit``.
+
+    Groups of one kind (same spine treatment, ranges or exact ages, founders and
+    population-count length) are padded to a common length and evaluated in one
+    vmapped pass, so the traced program does not grow with the number of groups.
+    The rate-dependent terms are computed once for all groups.
+
+    Parameters
+    ----------
+    data : AgeData | Sequence[AgeData]
+        One :class:`AgeData` or a sequence of independent groups.
+    birth, death : RateFunction
+        Shared rate functions.
+    condition_on_survival : bool
+        Condition each group's count term on non-extinction.
+    n_nodes : int
+        Gauss-Legendre nodes per segment for non-piecewise-constant rates.
+    disasters : Disasters, optional
+        Known disasters, shared by every group.
+
+    Returns
+    -------
+    jax.Array
+        Shape ``(G,)``, or ``(1,)`` for a bare :class:`AgeData`;
+        ``-inf`` entries mark invalid parameters.
+
+    Raises
+    ------
+    ValueError
+        If the sequence is empty, an element is not an :class:`AgeData`, the
+        groups' ``end_time`` values differ, or ``condition_on_survival`` is True
+        for a group with ``initial_population > 1``.
+        The message names the group index.
+    """
+    groups = as_groups(data)
+    check_groups_conditioning(groups, condition_on_survival)
+    return batch_log_likelihoods(
+        stack_groups(groups),
+        birth,
+        death,
+        condition_on_survival=condition_on_survival,
+        n_nodes=n_nodes,
+        disasters=disasters,
+    )
+
+
 def log_likelihood_rates(
-    data: AgeData,
+    data: AgeData | Sequence[AgeData],
     birth: RateFunction,
     death: RateFunction,
     *,
@@ -522,6 +860,11 @@ def log_likelihood_rates(
 
     Formulas: see the sections "Population term" and
     "Unknown Spine (Default Inference Path)" of ``docs/likelihoods.qmd``.
+    A sequence of :class:`AgeData` is a set of independent groups that share the
+    rates, the ``disasters`` and the observation time;
+    the result is the sum of the groups' log-likelihoods (section
+    "Independent groups" of the same document),
+    equal to ``group_log_likelihoods(...).sum()``.
 
     Piecewise-constant rates on shared epochs use the exact epoch-wise backend,
     anything else uses Gauss-Legendre quadrature
@@ -533,55 +876,35 @@ def log_likelihood_rates(
     ``disasters`` (known, :mod:`bdpinf.models.disasters`) enter every term:
     $\Gamma$, $M$, the extinction odds and the age densities.
 
+    Parameters
+    ----------
+    data : AgeData | Sequence[AgeData]
+        One dataset, or independent groups (a list or a tuple).
+    birth, death : RateFunction
+        Rate functions shared by every group.
+    condition_on_survival : bool
+        Condition each group's count term on non-extinction.
+    n_nodes : int
+        Gauss-Legendre nodes per segment for non-piecewise-constant rates.
+    disasters : Disasters, optional
+        Known disasters, shared by every group.
+
     Raises
     ------
     ValueError
-        If ``condition_on_survival`` is True and ``data.initial_population > 1``.
+        If ``condition_on_survival`` is True and a group has
+        ``initial_population > 1``, the sequence is empty, an element is not an
+        :class:`AgeData`, or the groups' ``end_time`` values differ
+        (the message names the group).
     """
-    check_conditioning(data.initial_population, condition_on_survival)
-    safe_birth, birth_ok = _guarded(birth)
-    safe_death, death_ok = _guarded(death)
-    value = _log_likelihood_rates(
+    return group_log_likelihoods(
         data,
-        safe_birth,
-        safe_death,
+        birth,
+        death,
         condition_on_survival=condition_on_survival,
         n_nodes=n_nodes,
         disasters=disasters,
-    )
-    return jnp.where(birth_ok & death_ok, value, -jnp.inf)
-
-
-def _log_likelihood_rates(
-    data: AgeData,
-    birth: RateFunction,
-    death: RateFunction,
-    *,
-    condition_on_survival: bool,
-    n_nodes: int,
-    disasters: Disasters | None = None,
-) -> jax.Array:
-    terms = terms_for(birth, death, n_nodes=n_nodes, disasters=disasters)
-    if data.upper_ages is not None and data.weights is not None:
-        return _range_log_likelihood(
-            terms,
-            data.non_spine_ages,
-            data.upper_ages,
-            data.weights,
-            data.ns,
-            initial_population=data.initial_population,
-            condition_on_survival=condition_on_survival,
-        )
-    return _log_likelihood_core(
-        terms,
-        data.non_spine_ages,
-        data.spine_ages,
-        data.ns,
-        initial_population=data.initial_population,
-        condition_on_survival=condition_on_survival,
-        use_unknown_spine_marginal=data.use_unknown_spine,
-        n_valid=data.n_non_spine,
-    )
+    ).sum()
 
 
 def log_likelihood(  # noqa: PLR0913  # public entry point: documented options
