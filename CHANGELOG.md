@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `models.math_populations`: `calculate_populations_log_pmf`, `population_geometric_parameter` and `calculate_populations_log_lik` always normalise and validate their inputs; the private `_skip_normalization` keyword is removed (jitted code uses `calculate_populations_log_lik_from_terms`).
+
 ## [0.12.0] - 2026-12-08
 
 ### Added
