@@ -15,6 +15,8 @@ from bdpinf.models import (
     calculate_populations_log_pmf,
 )
 from bdpinf.models.math_extinction import calculate_extinction_pr
+from bdpinf.models.math_nested import nested_terms
+from bdpinf.models.math_populations import calculate_populations_log_pmf_from_terms
 from bdpinf.process import BirthDeathProcess
 
 
@@ -559,23 +561,6 @@ class TestPopulationsLogPmf:
         )
         assert_allclose(float(log_pmf[0]), expected_log_extinction_pr, rtol=1e-10)
 
-    def test_pmf_skip_normalization_matches_normal(self) -> None:
-        """_skip_normalization=True must return the same values as the default path."""
-        birth_rates = jnp.array([0.1])
-        death_rates = jnp.array([0.05])
-        ns = jnp.array([1.0, 5.0, 10.0])
-        times = jnp.array([100.0])
-
-        normal = np.asarray(
-            calculate_populations_log_pmf(birth_rates, death_rates, ns, times)
-        )
-        skipped = np.asarray(
-            calculate_populations_log_pmf(
-                birth_rates, death_rates, ns, times, _skip_normalization=True
-            )
-        )
-        assert_allclose(normal, skipped, rtol=1e-12)
-
     def test_pmf_initial_population_gt_one_matches_log_lik(self) -> None:
         """Vectorised n0>1 path must match the per-element formula, incl. n=0."""
         birth_rate, death_rate, time = 0.2, 0.1, 1.0
@@ -612,8 +597,8 @@ class TestPopulationsLogPmf:
         def fn(
             b: jnp.ndarray, d: jnp.ndarray, n: jnp.ndarray, t: jnp.ndarray
         ) -> jnp.ndarray:
-            return calculate_populations_log_pmf(
-                b, d, n, t, initial_population=5, _skip_normalization=True
+            return calculate_populations_log_pmf_from_terms(
+                nested_terms(b, d, t), n, initial_population=5
             )
 
         jaxpr = jax.make_jaxpr(fn)(birth_rates, death_rates, ns, times)

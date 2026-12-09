@@ -35,14 +35,16 @@ import numpy as np
 import typer
 
 import bdpinf  # noqa: F401 — triggers jax_enable_x64  # pyright: ignore[reportUnusedImport]
-from bdpinf import get_project_root
+from bdpinf import find_project_root
 from bdpinf.inference import AgeData, BirthDeathModel, fit
 from bdpinf.models.math_nested import (
     nested_terms,
     non_spine_log_density,
     spine_log_density,
 )
-from bdpinf.models.math_populations import calculate_populations_log_lik
+from bdpinf.models.math_populations import (
+    calculate_populations_log_lik_from_terms,
+)
 
 app = typer.Typer(add_completion=False)
 
@@ -100,21 +102,15 @@ def _make_nll_fn(
     def nll(log_params: jax.Array) -> jax.Array:
         birth_rates = jnp.exp(log_params[:n_epochs])
         death_rates = jnp.exp(log_params[n_epochs:])
-        pop_ll = calculate_populations_log_lik(
-            birth_rates=birth_rates,
-            death_rates=death_rates,
-            times=times,
-            ns=ns,
+        terms = nested_terms(birth_rates, death_rates, times)
+        pop_ll = calculate_populations_log_lik_from_terms(
+            terms,
+            ns,
             initial_population=1,
             condition_on_survival=True,
-            _skip_normalization=True,
         )
-        spine_ll = spine_log_density(
-            nested_terms(birth_rates, death_rates, times), spine_ages
-        ).sum()
-        non_spine_ll = non_spine_log_density(
-            nested_terms(birth_rates, death_rates, times), non_spine_ages
-        ).sum()
+        spine_ll = spine_log_density(terms, spine_ages).sum()
+        non_spine_ll = non_spine_log_density(terms, non_spine_ages).sum()
         return -(pop_ll + spine_ll + non_spine_ll)
 
     return nll
@@ -227,7 +223,7 @@ def main(
     output: Path = OUTPUT_OPT,
 ) -> None:
     """Run post-JIT JAX benchmark and save results."""
-    default_out = get_project_root() / "_output" / "jax_jit_benchmarks.json"  # pyright: ignore[reportUnusedVariable]
+    default_out = find_project_root() / "_output" / "jax_jit_benchmarks.json"  # pyright: ignore[reportUnusedVariable]
     out: Path = output if output is not None else default_out  # pyright: ignore[reportUnnecessaryComparison]
 
     backend = jax.default_backend()
@@ -372,7 +368,7 @@ def bench_fitter(
     bucket reuse the compiled objective, so the warm number is the optimiser
     loop alone.  Covariance estimation is skipped for a clean measurement.
     """
-    default_out = get_project_root() / "_output" / "jax_jit_benchmarks.json"  # pyright: ignore[reportUnusedVariable]
+    default_out = find_project_root() / "_output" / "jax_jit_benchmarks.json"  # pyright: ignore[reportUnusedVariable]
     out: Path = output if output is not None else default_out  # pyright: ignore[reportUnnecessaryComparison]
 
     backend = jax.default_backend()

@@ -270,7 +270,6 @@ def calculate_populations_log_pmf(
     *,
     initial_population: int = 1,
     disasters: Disasters | None = None,
-    _skip_normalization: bool = False,
 ) -> Float[Array, " n"]:
     r"""Per-element log P(Z_T = ns[i]) for piecewise-constant rates.
 
@@ -278,8 +277,7 @@ def calculate_populations_log_pmf(
     and the module docstring.
 
     Same math as ``calculate_populations_log_lik`` but returns the shape-(m,)
-    per-element log-probability array rather than their sum.  JIT- and vmap-safe
-    with ``_skip_normalization=True``.
+    per-element log-probability array rather than their sum.
 
     Parameters
     ----------
@@ -299,10 +297,9 @@ def calculate_populations_log_pmf(
         Shape (m,) float64 log probabilities.
 
     """
-    if not _skip_normalization:
-        birth_rates, death_rates, times = normalize_and_validate_inputs(
-            birth_rates, death_rates, times
-        )
+    birth_rates, death_rates, times = normalize_and_validate_inputs(
+        birth_rates, death_rates, times
+    )
     return calculate_populations_log_pmf_from_terms(
         nested_terms(birth_rates, death_rates, times, disasters),
         ns,
@@ -321,7 +318,6 @@ def population_geometric_parameter(
     times: Float[Array, " epochs"],
     *,
     disasters: Disasters | None = None,
-    _skip_normalization: bool = False,
 ) -> Float[Array, ""]:
     r"""Geometric parameter $\pi(T) = 1/\mathcal W(T)$ of $Z_T$.
 
@@ -344,10 +340,9 @@ def population_geometric_parameter(
         Scalar float64 in (0, 1].
 
     """
-    if not _skip_normalization:
-        birth_rates, death_rates, times = normalize_and_validate_inputs(
-            birth_rates, death_rates, times
-        )
+    birth_rates, death_rates, times = normalize_and_validate_inputs(
+        birth_rates, death_rates, times
+    )
     return jnp.exp(
         -log_nested_w_total(nested_terms(birth_rates, death_rates, times, disasters))
     )
@@ -428,7 +423,6 @@ def calculate_populations_log_lik(
     initial_population: int = 1,
     condition_on_survival: bool = False,
     disasters: Disasters | None = None,
-    _skip_normalization: bool = False,
 ) -> Float[Array, ""]:
     r"""Log P(Z_T = n) summed over provided counts.
 
@@ -465,10 +459,9 @@ def calculate_populations_log_lik(
 
     """
     check_conditioning(initial_population, condition_on_survival)
-    if not _skip_normalization:
-        birth_rates, death_rates, times = normalize_and_validate_inputs(
-            birth_rates, death_rates, times
-        )
+    birth_rates, death_rates, times = normalize_and_validate_inputs(
+        birth_rates, death_rates, times
+    )
     return calculate_populations_log_lik_from_terms(
         nested_terms(birth_rates, death_rates, times, disasters),
         ns,
