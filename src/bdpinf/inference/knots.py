@@ -55,7 +55,7 @@ import os
 import time
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Protocol, get_args
 
 import jax
 import numpy as np
@@ -80,6 +80,35 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+class _Probe(Protocol):
+    """Receiver of search events, for ``scripts/profile_fit_knots.py``.
+
+    Private and not part of the API.
+    """
+
+    def fit_done(self, kind: str, seconds: float, result: FitResult) -> None:
+        """Record an inner fit of ``kind`` (``"fit_at"`` or ``"joint"``)."""
+
+    def profile_call(self, outcome: str) -> None:
+        """Record a placement request (``hit``, ``infeasible``, ``failed``, ``fit``)."""
+
+
+_probe: _Probe | None = None
+"""Set by the profiling script; ``None`` (no cost beyond a test) otherwise."""
+
+
+def _probed(kind: str, *args: Any, **kwargs: Any) -> FitResult:
+    """Call :func:`fit`, reporting its time and result to the probe if one is set."""
+    probe = _probe
+    if probe is None:
+        return fit(*args, **kwargs)
+    began = time.perf_counter()
+    result = fit(*args, **kwargs)
+    probe.fit_done(kind, time.perf_counter() - began, result)
+    return result
+
 
 KnotMethod = Literal["brent", "de-profile", "grid-newton"]
 
@@ -515,7 +544,8 @@ class _KnotSearch:
             start = np.concatenate(
                 [self.best.natural[: self.n_rates], self.all_knots(free)]
             )
-        return fit(
+        return _probed(
+            "fit_at",
             job.data,
             job.model,
             constraints=Constraints(fixed=fixed, equal=job.user.equal),
@@ -537,11 +567,18 @@ class _KnotSearch:
         """Log-likelihood with the free knots at ``free`` (``-inf`` if infeasible)."""
         free = np.sort(np.asarray(free, dtype=np.float64))
         key = _key(free)
+        probe = _probe
         if key in self.tried:
+            if probe is not None:
+                probe.profile_call("hit")
             return self.tried[key]
         if not self.valid(free):
             self.tried[key] = -np.inf
+            if probe is not None:
+                probe.profile_call("infeasible")
             return -np.inf
+        if probe is not None:
+            probe.profile_call("fit")
         self.track.fits += 1
         try:
             result = self.fit_at(
@@ -549,6 +586,8 @@ class _KnotSearch:
             )
         except ValueError as exc:
             logger.debug("no fit at knots %s: %s", key, exc)
+            if probe is not None:
+                probe.profile_call("failed")
             self.tried[key] = value = -np.inf
             return value
         self.tried[key] = value = result.log_likelihood
@@ -709,7 +748,8 @@ class _KnotSearch:
             try:
                 if start_natural is None:
                     start_natural = self.fit_at(row, compute_covariance=False).natural
-                return fit(
+                return _probed(
+                    "joint",
                     job.data,
                     job.model,
                     constraints=job.user,
