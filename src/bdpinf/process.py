@@ -660,8 +660,7 @@ class BirthDeathProcess:
         ordered_records = self.genealogy_dfs_order()
 
         records_by_id = {
-            int(row["individual_id"]): row.to_dict()
-            for _, row in ordered_records.iterrows()
+            int(row["individual_id"]): row for row in ordered_records.to_dict("records")
         }
 
         child_map: dict[int, list[int]] = {}

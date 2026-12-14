@@ -238,7 +238,7 @@ def select_extreme_replicates(
     selection_rows: list[dict[str, Any]] = []
     sides = ["highest", "lowest"] if include_lowest else ["highest"]
 
-    for _, target_row in target_times_df.iterrows():
+    for target_row in target_times_df.to_dict("records"):
         scenario_mask = (
             (results_df["regime"] == target_row["regime"])
             & (results_df["sampling"] == target_row["sampling"])
