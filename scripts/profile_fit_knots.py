@@ -634,7 +634,11 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     if case.get("pickle"):
         data, model = case_groups(case), case["model"]
         if args.min_spacing is not None:
-            knots = dataclasses.replace(model.knots, min_spacing=args.min_spacing)
+            ranges = model.knots.ranges
+            bounds = ranges[0] if len(set(ranges)) == 1 else ranges
+            knots = dataclasses.replace(
+                model.knots, bounds=bounds, min_spacing=args.min_spacing
+            )
             model = dataclasses.replace(model, knots=knots)
     else:
         data = build_data(case)
