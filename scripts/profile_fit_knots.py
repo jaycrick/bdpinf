@@ -223,6 +223,8 @@ class Recorder:
                 "post_step_ran": ran,
                 "post_step_seconds": step_seconds,
                 "at_guard": bool(result.at_guard),
+                "converged": bool(result.converged),
+                "params": {n: float(v) for n, v in result.params.items()},
                 "compiles": n - self._mark[0],
                 "compile_seconds": sec - self._mark[1],
             }
@@ -353,6 +355,7 @@ def run_search(
         "result": {
             "log_likelihood": result.log_likelihood,
             "knot_times": [float(t) for t in result.knot_times],
+            "params": {n: float(v) for n, v in result.fit.params.items()},
         },
     }
     return result, report
@@ -440,8 +443,95 @@ def evaluate_warm_start(
     return {"log_likelihood": -float(nll)}
 
 
+_NODE_SWEEP = (8, 12, 16, 24, 32, 48, 64)
+
+
+def bench_case(case: dict[str, Any], repeats: int) -> dict[str, Any]:
+    """Time nll, gradient and Hessian at a pickle case's warm start, no search.
+
+    Also sweeps ``n_nodes``: the log-likelihood difference from the case's own
+    node count and the gradient and Hessian times at each.
+    The number of quadrature segments is not reported (not cheaply available).
+    """
+    model, warm = case["model"], case["warm_start"]
+    options = case.get("fit_kwargs", {})
+    compiled = (case.get("constraints") or Constraints()).compile(model.params)
+    groups = case_groups(case)
+    x = jnp.asarray(compiled.reduce(np.asarray(warm)))
+
+    def problem(n_nodes: int, hessian_mode: str = "fwd-fwd") -> Any:
+        return _prepare_problem(
+            groups,
+            model,
+            compiled,
+            condition_on_survival=options.get("condition_on_survival", True),
+            n_nodes=n_nodes,
+            pad_to_bucket=True,
+            hessian_mode=hessian_mode,
+            tol=1e-6,
+        )
+
+    def timings(p: Any, with_nll: bool) -> dict[str, float]:
+        out: dict[str, float] = {}
+        fns = [("value_and_grad", p.value_and_grad), ("hessian", p.hessian)]
+        if with_nll:
+            fns.insert(0, ("nll", p.nll))
+        for name, fn in fns:
+            began = time.perf_counter()
+            jax.block_until_ready(fn(x))
+            out[f"{name}_first_call_seconds"] = time.perf_counter() - began
+            out[f"{name}_ms"] = _median_ms(lambda fn=fn: fn(x), repeats)
+        return out
+
+    base_nodes = int(options.get("n_nodes", 32))
+    report: dict[str, Any] = {
+        "n_free": int(x.shape[0]),
+        "n_nodes": base_nodes,
+        **timings(problem(base_nodes), True),
+    }
+    ll = {n: -float(problem(n).nll(x)) for n in {*_NODE_SWEEP, base_nodes}}
+    sweep = []
+    for n in _NODE_SWEEP:
+        t = timings(problem(n), False)
+        sweep.append(
+            {
+                "n_nodes": n,
+                "log_likelihood": ll[n],
+                "diff_from_case_nodes": ll[n] - ll[base_nodes],
+                "value_and_grad_ms": t["value_and_grad_ms"],
+                "hessian_ms": t["hessian_ms"],
+            }
+        )
+    report["n_nodes_sweep"] = sweep
+    reference = np.asarray(problem(base_nodes).hessian(x))
+    modes = []
+    for mode in ("fwd-fwd", "fwd-rev", "fd-grad"):
+        p = problem(base_nodes, mode)
+        began = time.perf_counter()
+        h = np.asarray(jax.block_until_ready(p.hessian(x)))
+        first = time.perf_counter() - began
+        modes.append(
+            {
+                "hessian_mode": mode,
+                "first_call_seconds": first,
+                "hessian_ms": _median_ms(lambda p=p: p.hessian(x), repeats),
+                "max_abs_diff": float(np.max(np.abs(h - reference))),
+                "max_abs": float(np.max(np.abs(reference))),
+            }
+        )
+    report["hessian_modes"] = modes
+    return report
+
+
 def summary(report: dict[str, Any]) -> str:
     """Format a few lines for the terminal."""
+    if "bench_case" in report:
+        b = report["bench_case"]
+        return (
+            f"n_free {b['n_free']}; nll {b['nll_ms']:.1f} ms, "
+            f"value_and_grad {b['value_and_grad_ms']:.1f} ms, "
+            f"hessian {b['hessian_ms']:.1f} ms"
+        )
     if "timing" not in report:
         e = report["evaluate"]
         text = f"log-likelihood at the warm start: {e['log_likelihood']!r}"
@@ -482,6 +572,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--cold", action="store_true", help="a .pkl case: drop its warm starts"
     )
     p.add_argument("--evaluate-only", action="store_true", help="skip the search")
+    p.add_argument(
+        "--bench-only",
+        action="store_true",
+        help="a .pkl case: time nll, gradient, Hessian and an n_nodes sweep",
+    )
     p.add_argument("--no-bench", action="store_true", help="skip the micro-benchmark")
     p.add_argument("--bench-repeats", type=int, default=5)
     p.add_argument("--cprofile", type=Path, help="write a .prof file here")
@@ -490,6 +585,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, required=True, help="JSON report path")
     return p.parse_args(argv)
+
+
+def _no_search_report(
+    args: argparse.Namespace, case: dict[str, Any], data: Any, model: Any
+) -> dict[str, Any]:
+    """Report of ``--bench-only`` or ``--evaluate-only`` (no search)."""
+    if args.bench_only:
+        if not case.get("pickle"):
+            msg = "--bench-only needs a .pkl case"
+            raise SystemExit(msg)
+        return {"bench_case": bench_case(case, args.bench_repeats)}
+    options = case.get("fit_kwargs", {}) if case.get("pickle") else None
+    evaluate = evaluate_warm_start(
+        data, model, case["warm_start"], case.get("constraints"), options
+    )
+    if case.get("stored_log_likelihood") is not None:
+        stored = float(case["stored_log_likelihood"])
+        evaluate["stored_log_likelihood"] = stored
+        ll = evaluate["log_likelihood"]
+        evaluate["difference"] = None if ll is None else ll - stored
+    return {"evaluate": evaluate}
 
 
 def main(argv: list[str] | None = None) -> dict[str, Any]:
@@ -513,16 +629,8 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     report: dict[str, Any] = {"case": {"kind": kind, "k": k}}
     if case.get("pickle"):
         report["case"]["source"] = case.get("source")
-    if args.evaluate_only:
-        options = case.get("fit_kwargs", {}) if case.get("pickle") else None
-        report["evaluate"] = evaluate_warm_start(
-            data, model, case["warm_start"], case.get("constraints"), options
-        )
-        if case.get("stored_log_likelihood") is not None:
-            stored = float(case["stored_log_likelihood"])
-            report["evaluate"]["stored_log_likelihood"] = stored
-            ll = report["evaluate"]["log_likelihood"]
-            report["evaluate"]["difference"] = None if ll is None else ll - stored
+    if args.bench_only or args.evaluate_only:
+        report.update(_no_search_report(args, case, data, model))
     else:
         result, search = run_search(data, model, case, args)
         report.update(search)

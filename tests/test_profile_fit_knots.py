@@ -105,6 +105,25 @@ class TestProfileFitKnots:
                 }
             )
         )
+        bench_out = tmp_path / "b.json"
+        script.main(
+            [
+                "--case",
+                str(pkl),
+                "--bench-only",
+                "--bench-repeats",
+                "1",
+                "--out",
+                str(bench_out),
+            ]
+        )
+        bench = json.loads(bench_out.read_text())["bench_case"]
+        assert bench["n_free"] > 0
+        assert bench["hessian_ms"] > 0
+        sweep = {r["n_nodes"]: r for r in bench["n_nodes_sweep"]}
+        assert set(sweep) == {8, 12, 16, 24, 32, 48, 64}
+        assert sweep[32]["diff_from_case_nodes"] == 0
+
         out = tmp_path / "e.json"
         script.main(["--case", str(pkl), "--evaluate-only", "--out", str(out)])
         evaluate = json.loads(out.read_text())["evaluate"]
