@@ -47,6 +47,7 @@ Usage
 import argparse
 import contextlib
 import cProfile
+import dataclasses
 import json
 import os
 import pickle
@@ -582,6 +583,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--cprofile", type=Path, help="write a .prof file here")
     p.add_argument("--jax-trace", type=Path, help="directory for jax.profiler.trace")
     p.add_argument("--save-case", type=Path, help="write the case as .npz and go on")
+    p.add_argument(
+        "--min-spacing",
+        type=float,
+        help="override the free knots' minimum spacing (pickled cases only)",
+    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, required=True, help="JSON report path")
     return p.parse_args(argv)
@@ -623,10 +629,15 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         save_case(case, args.save_case)
     if case.get("pickle"):
         data, model = case_groups(case), case["model"]
+        if args.min_spacing is not None:
+            knots = dataclasses.replace(model.knots, min_spacing=args.min_spacing)
+            model = dataclasses.replace(model, knots=knots)
     else:
         data = build_data(case)
         model = build_model(case["spec"], case["end_time"], kind, k)
     report: dict[str, Any] = {"case": {"kind": kind, "k": k}}
+    if model.knots is not None:
+        report["case"]["min_spacing"] = model.knots.min_spacing
     if case.get("pickle"):
         report["case"]["source"] = case.get("source")
     if args.bench_only or args.evaluate_only:
