@@ -7,7 +7,8 @@ Numbers are from one CPU run (float64); they show orders of magnitude and rankin
 ## Decisions
 
 1. **Derivatives come from JAX autodiff**, not hand-coded formulas.
-2. **Hessian by forward-over-forward** differentiation, gradient by reverse mode: about 35--50 % less compile time than the default Hessian for the 2--10 parameters involved, with the same accuracy.
+2. **Hessian by forward-over-reverse** differentiation (`hessian_mode="fwd-rev"`, the default), gradient by reverse mode: a quarter to a sixth of the run time of forward-over-forward for spline rates, with the same accuracy.
+   Forward-over-forward (`"fwd-fwd"`) compiles about 35--50 % faster for the 2--10 parameters of the small piecewise models and remains an option, as does `"fd-grad"`.
 3. **Minimise** the negative log-likelihood with a trust-region Newton method (`scipy` `trust-exact`), with L-BFGS-B as fallback, rather than solving the score equations.
    The Hessian at the optimum certifies the result (`FitResult.min_hessian_eig`, `at_interior_optimum`).
 4. **Gauss-Legendre with 32 nodes per segment** for non-piecewise-constant rates.

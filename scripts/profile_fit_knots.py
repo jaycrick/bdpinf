@@ -67,7 +67,9 @@ import numpy as np
 from bdpinf.inference import AgeData, BirthDeathModel, Constraints, fit, fit_knots
 from bdpinf.inference import fitting as fitting_module
 from bdpinf.inference import knots as knots_module
+from bdpinf.inference.fitting import DEFAULT_HESSIAN_MODE
 from bdpinf.inference.rate_models import FreeKnots
+from bdpinf.models.math_general import DEFAULT_NODES
 from bdpinf.models.rate_functions import PiecewiseConstantRate
 from bdpinf.simulation import simulate_ages_from_rates
 
@@ -395,9 +397,9 @@ def bench_evaluation(
             model,
             compiled,
             condition_on_survival=True,
-            n_nodes=32,
+            n_nodes=DEFAULT_NODES,
             pad_to_bucket=True,
-            hessian_mode="fwd-fwd",
+            hessian_mode=DEFAULT_HESSIAN_MODE,
             tol=1e-6,
         )
         x = jnp.asarray(compiled.reduce(start.natural))
@@ -435,9 +437,9 @@ def evaluate_warm_start(
         model,
         compiled,
         condition_on_survival=options.get("condition_on_survival", True),
-        n_nodes=options.get("n_nodes", 32),
+        n_nodes=options.get("n_nodes", DEFAULT_NODES),
         pad_to_bucket=True,
-        hessian_mode="fwd-fwd",
+        hessian_mode=options.get("hessian_mode", DEFAULT_HESSIAN_MODE),
         tol=1e-6,
     )
     nll = problem.nll(jnp.asarray(compiled.reduce(np.asarray(warm))))
@@ -459,8 +461,10 @@ def bench_case(case: dict[str, Any], repeats: int) -> dict[str, Any]:
     compiled = (case.get("constraints") or Constraints()).compile(model.params)
     groups = case_groups(case)
     x = jnp.asarray(compiled.reduce(np.asarray(warm)))
+    base_nodes = int(options.get("n_nodes", DEFAULT_NODES))
+    base_mode = options.get("hessian_mode", DEFAULT_HESSIAN_MODE)
 
-    def problem(n_nodes: int, hessian_mode: str = "fwd-fwd") -> Any:
+    def problem(n_nodes: int, hessian_mode: str = base_mode) -> Any:
         return _prepare_problem(
             groups,
             model,
@@ -484,10 +488,10 @@ def bench_case(case: dict[str, Any], repeats: int) -> dict[str, Any]:
             out[f"{name}_ms"] = _median_ms(lambda fn=fn: fn(x), repeats)
         return out
 
-    base_nodes = int(options.get("n_nodes", 32))
     report: dict[str, Any] = {
         "n_free": int(x.shape[0]),
         "n_nodes": base_nodes,
+        "hessian_mode": base_mode,
         **timings(problem(base_nodes), True),
     }
     ll = {n: -float(problem(n).nll(x)) for n in {*_NODE_SWEEP, base_nodes}}
@@ -504,7 +508,7 @@ def bench_case(case: dict[str, Any], repeats: int) -> dict[str, Any]:
             }
         )
     report["n_nodes_sweep"] = sweep
-    reference = np.asarray(problem(base_nodes).hessian(x))
+    reference = np.asarray(problem(base_nodes, "fwd-fwd").hessian(x))
     modes = []
     for mode in ("fwd-fwd", "fwd-rev", "fd-grad"):
         p = problem(base_nodes, mode)

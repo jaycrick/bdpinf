@@ -33,8 +33,54 @@ the gap between pchip and pl is entirely in the Hessian.
 `hessian_mode="fwd-rev"` gives the same Hessian
 (relative difference at most $3 \times 10^{-9}$; $4 \times 10^{-5}$ for the clamped spline on a scale of $10^8$)
 at a quarter to a sixth of the cost, after a first call of 7–17 s to compile.
-Eight quadrature nodes per segment change the log-likelihood by at most $5 \times 10^{-9}$
-and make the Hessian a further 2–4 times cheaper.
+On these cases eight quadrature nodes per segment change the log-likelihood by at most $5 \times 10^{-9}$
+and make the Hessian a further 2–4 times cheaper;
+the next section shows a case where they do not suffice.
+
+## Quadrature nodes
+
+Each cell gives the absolute log-likelihood difference from 32 nodes per segment
+and the largest absolute gradient difference,
+at the warm start of the case (synthetic cases: after two Newton steps).
+The synthetic cases have three epochs and four groups;
+"both rates" splines the death rate with the same kind as the birth rate,
+and the logistic case has a logistic death rate with floor 0.005 and a piecewise-constant birth rate.
+The case A rows are four benchmark fits, one per birth kind, with $k = 3$ free knots.
+
+| Case | 8 nodes | 12 nodes | 16 nodes |
+|---|---|---|---|
+| synthetic, pl | 0e+00 / 8e-14 | 1e-13 / 6e-16 | 0e+00 / 9e-15 |
+| synthetic, pchip | 5e-13 / 2e-12 | 6e-14 / 2e-14 | 6e-14 / 2e-14 |
+| synthetic, pchip (both rates) | 2e-11 / 1e-10 | 6e-14 / 5e-14 | 0e+00 / 4e-14 |
+| synthetic, cubic_natural | 1e-13 / 2e-14 | 0e+00 / 7e-15 | 0e+00 / 1e-14 |
+| synthetic, cubic_natural (both rates) | 1e-13 / 8e-13 | 6e-14 / 2e-15 | 6e-14 / 2e-14 |
+| synthetic, cubic_clamped | 2e-13 / 8e-12 | 0e+00 / 2e-14 | 6e-14 / 4e-14 |
+| synthetic, cubic_clamped (both rates) | 5e-12 / 1e-09 | 0e+00 / 9e-14 | 0e+00 / 3e-13 |
+| synthetic, quadratic | 1e-13 / 3e-14 | 6e-14 / 4e-14 | 6e-14 / 4e-14 |
+| synthetic, quadratic (both rates) | 6e-14 / 1e-11 | 6e-14 / 9e-14 | 0e+00 / 3e-13 |
+| synthetic, cubic_hermite | 1e-11 / 2e-10 | 0e+00 / 1e-14 | 0e+00 / 1e-14 |
+| synthetic, cubic_hermite (both rates) | 6e-14 / 2e-13 | 0e+00 / 3e-13 | 0e+00 / 5e-13 |
+| synthetic, logistic death | 2e-10 / 3e-08 | 0e+00 / 2e-12 | 0e+00 / 5e-13 |
+| A, pl | 9e-11 / 8e-10 | 4e-12 / 3e-10 | 4e-12 / 3e-10 |
+| A, pchip | 5e-09 / 2e-08 | 7e-12 / 3e-10 | 2e-11 / 3e-10 |
+| A, cubic_natural | 2e-09 / 2e-08 | 1e-10 / 7e-09 | 8e-11 / 8e-09 |
+| A, cubic_clamped | 4e-09 / 2e-07 | 1e-10 / 2e-07 | 9e-11 / 1e-07 |
+| B, pchip, k = 4 | 5753.8 / 10200 | 7e-02 / 1e+03 | 2e-02 / 7e+02 |
+
+On every case but the last, 8 nodes already change the log-likelihood by less than $10^{-8}$.
+Case B spans 2 400 years with knots at least 50 years apart;
+its error against 128 nodes is $4 \times 10^{-7}$ at 32 nodes
+and $-9 \times 10^{-6}$, $-3 \times 10^{-4}$ and $-2 \times 10^{-2}$ at 28, 24 and 16 nodes.
+Against 32 nodes, 30 nodes differ by $9 \times 10^{-7}$ in log-likelihood and 7 in the gradient,
+and 28 nodes by $9 \times 10^{-6}$ and 17.
+The default stays at 32 nodes:
+30 nodes only just meet a $10^{-6}$ bound on this case, and 28 do not.
+Cases that do not need more can pass `n_nodes=8` to `fit` or `fit_knots`
+for a Hessian two to three times cheaper.
+
+The default Hessian mode is `fwd-rev`.
+At the defaults the Hessian takes about 25 ms for pl, 62 ms for pchip, 61 ms for cubic_natural and 67 ms for cubic_clamped
+on the case A benchmark fits ($k = 3$, 9–11 free parameters).
 
 ## One search, by method
 
@@ -109,6 +155,7 @@ In order of expected gain:
    (or take the constrained step) instead of running to the iteration limit.
 2. Joint fits whose knot parametrisation keeps the minimum spacing
    (ordered gaps of at least the minimum spacing plus positive increments).
-3. `hessian_mode="fwd-rev"` and fewer quadrature nodes, for 2.4–4.6 times faster Newton steps.
+3. `hessian_mode="fwd-rev"`, for Newton steps about 2.4 times faster;
+   fewer quadrature nodes only where the data allow (see above).
 4. Brent started from the best seeded placement.
 5. Coarser stopping rules in the ladders: a sweep only for a gain above 0.05 that also moves a knot by more than 2 years.

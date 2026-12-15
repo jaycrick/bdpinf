@@ -641,6 +641,7 @@ _MAX_CACHED_OBJECTIVES = 32
 
 
 _HESSIAN_MODES = ("fwd-fwd", "fwd-rev", "fd-grad")
+DEFAULT_HESSIAN_MODE = "fwd-rev"
 _FD_STEP = 1e-5
 
 
@@ -648,8 +649,9 @@ def _hessian_function(penalised: Callable[..., jax.Array], mode: str) -> Any:
     """Return the Hessian of ``penalised`` in its first argument.
 
     ``"fwd-fwd"`` is exact and compiles quickly for small models, but its
-    compile time and memory grow sharply with the number of rate segments;
-    ``"fwd-rev"`` differentiates the reverse-mode gradient forward;
+    run time, compile time and memory grow sharply with the number of rate segments;
+    ``"fwd-rev"`` (the default) differentiates the reverse-mode gradient forward
+    and runs a quarter to a sixth as long on spline rates;
     ``"fd-grad"`` takes central differences of the gradient, which needs no
     second-order compilation at all.
     """
@@ -686,7 +688,7 @@ def _objective(
     *,
     condition_on_survival: bool,
     n_nodes: int,
-    hessian_mode: str = "fwd-fwd",
+    hessian_mode: str = DEFAULT_HESSIAN_MODE,
 ) -> _Objective:
     """Return the jitted objective for this model and constraint structure.
 
@@ -1130,7 +1132,7 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
     compute_covariance: bool = True,
     n_nodes: int = DEFAULT_NODES,
     pad_to_bucket: bool = True,
-    hessian_mode: str = "fwd-fwd",
+    hessian_mode: str = DEFAULT_HESSIAN_MODE,
     constrained: bool = True,
 ) -> FitResult:
     r"""Fit a birth-death rate model to age data by maximum likelihood.
@@ -1200,7 +1202,9 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         ``"fd-grad"`` (central differences of the gradient, accurate to about
         1e-10 relative) needs no second-order compilation and was about 4 times
         faster per call than the exact forms on a 13-rate piecewise-linear
-        model; ``"fwd-fwd"`` (exact, the default) and ``"fwd-rev"`` are exact.
+        model; ``"fwd-rev"`` (exact, the default) and ``"fwd-fwd"`` are exact.
+        ``"fwd-rev"`` runs a quarter to a sixth as long as ``"fwd-fwd"`` for
+        spline rates, at the price of a longer first compilation.
 
     constrained : bool
         For a model with a spline rate (one exposing ``nonneg_margins``), run
