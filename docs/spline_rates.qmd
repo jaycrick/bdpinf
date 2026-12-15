@@ -83,7 +83,8 @@ A guard-active optimum counts as **converged** (`FitResult.converged`, with `con
 `FitResult` reports `at_guard`, `kkt_residual`, `reduced_hessian_min_eig` and `active_constraints`; `at_interior_optimum` is false when the guard is active.
 Covariances at a wall optimum are not valid in the constrained directions (the Hessian need not be positive definite there).
 Linear and constant models never take this step, and `fit(..., constrained=False)` switches it off.
-`fit_knots` uses the plain method only for the profile fits over many fixed placements; every joint fit that competes for the final choice (all methods, the polished candidates and the user `starts`) and the final fit run the constrained solver, so placements are ranked by constrained log-likelihoods.
+`fit_knots` stops Newton after ten iterations in each profile fit over a fixed placement and finishes it on the constrained solver; every joint fit that competes for the final choice (all methods, the polished candidates and the user `starts`) and the final fit run the constrained solver too, so placements are ranked by constrained log-likelihoods.
+The joint fits take the knots as increasing times with the minimum spacing built in, so they stay in the feasible placements.
 
 An optimum on the wall means the fitted rate touches zero; this is evidence that a linear or `pchip` rate is the better description.
 

@@ -5,8 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `inference.fit_knots`: `knot_tol` (resolution of the `"brent"` search, in knot-time units) and `ll_tol` (default 0.01; the sweeps of `"brent"` stop when a sweep gains less).
+
 ### Changed
 
+- `inference.fit_knots`: profile fits of spline rates stop Newton after ten iterations and finish on the constrained solver, so placements are compared at their constrained values rather than at unconverged ones.
+- `inference.fit_knots`: joint fits of rates and knots use increasing knot times with `min_spacing` built in (piecewise-constant rates keep the plain form), so they no longer drift out of the feasible placements; `"brent"` starts from the best profiled start.
 - `inference.fit` and `inference.fit_knots`: the default `hessian_mode` is `"fwd-rev"` (the same Hessian to 1e-8 relative, a quarter to a sixth of the run time for spline rates); `"fwd-fwd"` and `"fd-grad"` remain options.
 - `models.math_populations`: `calculate_populations_log_pmf`, `population_geometric_parameter` and `calculate_populations_log_lik` always normalise and validate their inputs; the private `_skip_normalization` keyword is removed (jitted code uses `calculate_populations_log_lik_from_terms`).
 

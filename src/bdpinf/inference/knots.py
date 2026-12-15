@@ -40,6 +40,12 @@ multimodality.
 ``FreeKnots(min_spacing=...)`` keeps knots apart: no placement closer than that
 between any two sorted knots (fixed knots included) is evaluated as a candidate
 or returned.
+The joint fits of rates and knots (except for piecewise-constant rates, whose
+likelihood jumps in a knot) take the knots as increasing times with the minimum
+gap built in, so the optimiser stays in the feasible placements.
+The coordinate search of ``"brent"`` starts from the best profiled ``starts``
+placement, and stops when no knot moves more than ``knot_tol`` or a sweep
+gains less than ``ll_tol``.
 
 :func:`place_knots` and :func:`evenly_spaced_knots` are the public
 counterparts of that spacing repair: they build starting knots that are inside
@@ -58,6 +64,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal, Protocol, get_args
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 import scipy.optimize
 import scipy.stats.qmc
@@ -66,7 +73,12 @@ from numpy.typing import ArrayLike, NDArray
 from bdpinf.inference.constraints import Constraints
 from bdpinf.inference.fitting import FitResult, fit
 from bdpinf.inference.likelihood import AgeData, as_groups
-from bdpinf.inference.rate_models import BirthDeathModel, FreeKnots
+from bdpinf.inference.rate_models import (
+    BirthDeathModel,
+    FreeKnots,
+    Param,
+    PiecewiseConstantModel,
+)
 
 __all__ = [
     "KnotFitResult",
@@ -116,6 +128,13 @@ _THOROUGH_METHODS: tuple[KnotMethod, ...] = get_args(KnotMethod)
 _MAX_BRENT_SWEEPS = 5
 _N_NEWTON_STARTS = 3
 _DE_MAXITER = 15
+_PROFILE_NEWTON_CAP = 10
+"""Newton iterations of a profile fit of rates with a non-negativity wall.
+
+A fit whose optimum lies on the wall never converges under plain Newton (a
+median of 95 iterations on one spline case); ten iterations bring it to the wall,
+and the constrained post-step finishes it.
+"""
 _DE_MAXITER_MANY = 30
 _DE_FEW_KNOTS = 3
 _NEAR_OPTIMUM = 0.01
@@ -167,11 +186,11 @@ class KnotFitResult:
     ----------
     fit : FitResult
         The fit at the selected knot times.
-        For spline rates the profile fits over many placements use the plain
-        Newton method for speed; every joint fit that competes for the final
-        choice (the polished starts, the user ``starts``, and the final polish)
-        and the final fit run the constrained solver, so placements are ranked
-        by constrained log-likelihoods
+        For spline rates every profile fit over a placement stops Newton after
+        ten iterations and finishes on the constrained solver, and every joint
+        fit that competes for the final choice (the polished starts, the user
+        ``starts``, and the final polish) and the final fit run it too, so
+        placements are ranked by constrained log-likelihoods
         (``fit.converged``, ``fit.at_guard``, ``fit.kkt_residual`` and the
         properties of the same names here report it).
         Its covariance is conditional on the knots unless the joint polish
@@ -237,6 +256,23 @@ class KnotFitResult:
     def kkt_residual(self) -> float | None:
         """KKT residual of the final fit (``None`` if the constrained step skipped)."""
         return self.fit.kkt_residual
+
+
+def _has_wall(model: BirthDeathModel) -> bool:
+    """Whether a rate of ``model`` has the non-negativity wall of a spline.
+
+    Mirrors the rates for which :func:`~bdpinf.inference.fitting.fit` runs its
+    constrained post-step (pchip slopes cannot reach the wall).
+    """
+    try:
+        rates = model.rates(model.constant_natural(0.01, 0.01))
+    except (ValueError, TypeError):
+        return False
+    families = (model.birth, model.death)
+    return any(
+        hasattr(rate, "nonneg_margins") and getattr(family, "kind", None) != "pchip"
+        for rate, family in zip(rates, families, strict=True)
+    )
 
 
 def _spacing_ok(knots: Any, min_spacing: float) -> bool:
@@ -360,6 +396,133 @@ def _key(taus: NDArray[np.float64]) -> tuple[float, ...]:
 _TAG_PROFILE, _TAG_JOINT, _TAG_FINAL, _TAG_POLISH = 1, 2, 3, 4
 
 
+_FRACTION_EDGE = 1e-6
+"""Smallest share of its room a knot is started with (keeps the logit finite)."""
+
+
+@dataclasses.dataclass(frozen=True)
+class _KnotOrder:
+    r"""Ordered parametrisation of the knots of one joint fit, minimum gap built in.
+
+    The knots are taken in increasing order, so position $j$ is knot ``tau{j}``.
+    Each free knot is a share $u_j \in (0, 1)$ of the room left to it:
+    $\tau_j = L_j + u_j (U_j - L_j)$ with
+    $L_j = \max(\mathrm{lo}_j, \tau_{j-1} + s)$ and
+    $U_j = \min(\mathrm{hi}_j, U_{j+1} - s)$ ($s$ is ``spacing``),
+    so every $u \in (0, 1)^k$ is a placement inside the ranges with the knots at
+    least $s$ apart, and the whole open region is reachable.
+    A fixed knot keeps its time and bounds the room of its neighbours.
+    """
+
+    lower: tuple[float, ...]
+    upper: tuple[float, ...]
+    spacing: float
+    fixed: tuple[float | None, ...]
+
+    @property
+    def n_free(self) -> int:
+        return sum(v is None for v in self.fixed)
+
+    def ceilings(self) -> list[float]:
+        """Largest time each position can take (the ranges and the room after it)."""
+        k = len(self.fixed)
+        ceil = [0.0] * k
+        for j in reversed(range(k)):
+            top = self.upper[j]
+            if j + 1 < k:
+                top = min(top, ceil[j + 1] - self.spacing)
+            value = self.fixed[j]
+            ceil[j] = top if value is None else min(top, value)
+        return ceil
+
+    def times(self, fractions: jax.Array) -> jax.Array:
+        """Knot times (all positions) for the shares of the free knots."""
+        ceil = self.ceilings()
+        out: list[Any] = []
+        slot = 0
+        for j, value in enumerate(self.fixed):
+            if value is not None:
+                out.append(jnp.asarray(value, dtype=jnp.float64))
+                continue
+            low = self.lower[j]
+            floor = low if j == 0 else jnp.maximum(low, out[-1] + self.spacing)
+            room = jnp.maximum(ceil[j] - floor, 0.0)
+            out.append(floor + fractions[slot] * room)
+            slot += 1
+        return jnp.stack(out)
+
+    def fractions(self, times: ArrayLike) -> NDArray[np.float64]:
+        """Shares of the free knots that give ``times`` (clipped just inside (0, 1))."""
+        ceil = self.ceilings()
+        t = np.asarray(times, dtype=np.float64)
+        shares = []
+        for j, value in enumerate(self.fixed):
+            if value is not None:
+                continue
+            floor = (
+                self.lower[j] if j == 0 else max(self.lower[j], t[j - 1] + self.spacing)
+            )
+            room = ceil[j] - floor
+            share = 0.5 if room <= 0 else (t[j] - floor) / room
+            shares.append(min(max(share, _FRACTION_EDGE), 1.0 - _FRACTION_EDGE))
+        return np.asarray(shares, dtype=np.float64)
+
+
+@dataclasses.dataclass(frozen=True)
+class _OrderedKnotModel(BirthDeathModel):
+    """A model whose knot parameters are the shares of a :class:`_KnotOrder`.
+
+    Private, used only for the joint fits inside :func:`fit_knots`.
+    The natural vector holds the rate parameters and then one share per free
+    knot (``gap0``, ``gap1``, ...) on a logit transform; ``rates`` turns the
+    shares into increasing knot times that keep the minimum spacing, so the
+    optimiser cannot leave the feasible placements.
+    Fixed knots are constants of the order and are not parameters.
+    """
+
+    order: _KnotOrder | None = None
+
+    def _order(self) -> _KnotOrder:
+        if self.order is None:  # unreachable: built by _KnotSearch
+            raise RuntimeError
+        return self.order
+
+    def _free_knots(self) -> FreeKnots:
+        if self.knots is None:  # unreachable: checked by fit_knots
+            raise RuntimeError
+        return self.knots
+
+    @property
+    def params(self) -> tuple[Param, ...]:
+        """Birth and death parameters, then one share per free knot."""
+        rates = super().params[: self.n_birth + self.n_death]
+        shares = tuple(Param(f"gap{m}", "logit") for m in range(self._order().n_free))
+        return rates + shares
+
+    @property
+    def knot_names(self) -> list[str]:
+        """Names of the knot shares."""
+        return [f"gap{m}" for m in range(self._order().n_free)]
+
+    def rates(self, natural: jax.Array) -> tuple[Any, Any]:
+        """Return the ``(birth, death)`` rate functions for natural parameters."""
+        n_b, n_d = self.n_birth, self.n_death
+        times = self._order().times(natural[n_b + n_d :])
+        ends = self._free_knots().epoch_end_times(times)
+        return (
+            self.birth.build(natural[:n_b], ends),
+            self.death.build(natural[n_b : n_b + n_d], ends),
+        )
+
+    def canonical(self, natural: ArrayLike) -> NDArray[np.float64]:
+        """Return ``natural`` unchanged (the shares are already ordered)."""
+        return np.array(natural, dtype=np.float64)
+
+    def _knot_block(self, knot_times: ArrayLike | None) -> list[jax.Array]:
+        times = self._free_knots().initial_times if knot_times is None else knot_times
+        return [jnp.asarray(self._order().fractions(times))]
+
+
 @dataclasses.dataclass(frozen=True)
 class _Search:
     """Everything a search method needs, picklable for worker processes."""
@@ -376,6 +539,8 @@ class _Search:
     de_maxiter: int = _DE_MAXITER
     starts: tuple[tuple[float, ...], ...] = ()
     start_rates: tuple[tuple[float, ...] | None, ...] = ()
+    knot_tol: float | None = None
+    ll_tol: float = 0.0
 
 
 @dataclasses.dataclass
@@ -421,7 +586,11 @@ class _KnotSearch:
         self.initial = np.array([knots.initial_times[i] for i in job.free_idx])
         self.lo = np.array([r[0] for r in self.ranges])
         self.hi = np.array([r[1] for r in self.ranges])
-        self.tol = 1e-3 * (self.hi - self.lo)
+        self.tol = (
+            1e-3 * (self.hi - self.lo)
+            if job.knot_tol is None
+            else np.full(len(self.lo), float(job.knot_tol))
+        )
         self.n_rates = job.model.n_birth + job.model.n_death
         self.fixed_knots = {
             n: job.user.fixed[n] for n in knots.names if n in job.user.fixed
@@ -440,6 +609,7 @@ class _KnotSearch:
             rates = job.start_rates[i] if i < len(job.start_rates) else None
             if rates is not None:
                 self.warm.setdefault(_key(free), np.asarray(rates, dtype=np.float64))
+        self.walled = _has_wall(job.model)
         self.best = _BestFit()
         self.track = _MethodTrack()
 
@@ -544,6 +714,11 @@ class _KnotSearch:
             start = np.concatenate(
                 [self.best.natural[: self.n_rates], self.all_knots(free)]
             )
+        options = {**job.fit_kwargs, "constrained": self.walled, **extra}
+        if self.walled:
+            options["max_iter"] = min(
+                options.get("max_iter", _PROFILE_NEWTON_CAP), _PROFILE_NEWTON_CAP
+            )
         return _probed(
             "fit_at",
             job.data,
@@ -551,7 +726,7 @@ class _KnotSearch:
             constraints=Constraints(fixed=fixed, equal=job.user.equal),
             init=start,
             seed=_child_seed(job.seed, _TAG_PROFILE, free),
-            **{**job.fit_kwargs, "constrained": False, **extra},
+            **options,
         )
 
     def record(
@@ -611,7 +786,12 @@ class _KnotSearch:
         current = self._brent_start()
         self.profile(current)
         for _ in range(_MAX_BRENT_SWEEPS):
-            if self._sweep(current) <= float(np.max(self.tol)):
+            before = self.track.ll
+            moved = self._sweep(current)
+            if (
+                moved <= float(np.max(self.tol))
+                or self.track.ll - before < self.job.ll_tol
+            ):
                 break
 
     def _brent_single(self) -> None:
@@ -623,7 +803,18 @@ class _KnotSearch:
         self.bounded(single, self.lo[0], self.hi[0], float(self.tol[0]))
 
     def _brent_start(self) -> NDArray[np.float64]:
-        """Return the initial knots, or a valid candidate if they break spacing."""
+        """Return the best profiled start, else the initial knots, else a candidate.
+
+        The starts were profiled by ``_seed_starts``; the initial knots are used
+        when there is none, and a valid candidate when they break the spacing.
+        """
+        scored = [
+            (self.tried[_key(free)], i)
+            for i, free in enumerate(self.starts)
+            if np.isfinite(self.tried.get(_key(free), -np.inf))
+        ]
+        if scored:
+            return self.starts[max(scored)[1]].copy()
         current = self.initial.copy()
         if not self.valid(current):
             current = _candidates(
@@ -748,18 +939,106 @@ class _KnotSearch:
             try:
                 if start_natural is None:
                     start_natural = self.fit_at(row, compute_covariance=False).natural
-                return _probed(
-                    "joint",
-                    job.data,
-                    job.model,
-                    constraints=job.user,
-                    init=start_natural,
-                    compute_covariance=False,
-                    seed=_child_seed(job.seed, _TAG_JOINT, row),
-                    **job.fit_kwargs,
-                )
+                order = self._knot_order(np.asarray(start_natural)[self.n_rates :])
+                if order is None:
+                    return _probed(
+                        "joint",
+                        job.data,
+                        job.model,
+                        constraints=job.user,
+                        init=start_natural,
+                        compute_covariance=False,
+                        seed=_child_seed(job.seed, _TAG_JOINT, row),
+                        **job.fit_kwargs,
+                    )
+                return self._ordered_joint_fit(order, start_natural, row)
             except ValueError:
                 return None
+
+    def _knot_order(self, taus: NDArray[np.float64]) -> _KnotOrder | None:
+        """Ordered parametrisation for a joint fit started at knots ``taus``.
+
+        ``None`` (the joint fit then uses the plain knot parameters) when the
+        model has piecewise-constant rates only (its likelihood jumps in a
+        knot) or the start is not increasing in the order of the knot names,
+        within the ranges and at least ``min_spacing`` apart, as happens when a
+        fixed knot sits out of order among the free ones.
+        """
+        if isinstance(self.job.model.birth, PiecewiseConstantModel) and isinstance(
+            self.job.model.death, PiecewiseConstantModel
+        ):
+            # The likelihood jumps in a knot, and a joint fit ends on a jump, where
+            # the last bit of the knot time decides the value; keep the plain form.
+            return None
+        ranges = self.knots.ranges
+        times = np.asarray(taus, dtype=np.float64)
+        ok = (
+            len(times) == len(ranges)
+            and bool(np.all(np.diff(times) >= self.spacing - _SLACK))
+            and bool(np.all(np.diff(times) > 0))
+            and all(lo <= t <= hi for t, (lo, hi) in zip(times, ranges, strict=True))
+        )
+        if not ok:
+            return None
+        return _KnotOrder(
+            lower=tuple(r[0] for r in ranges),
+            upper=tuple(r[1] for r in ranges),
+            spacing=self.spacing,
+            fixed=tuple(
+                float(self.job.user.fixed[n]) if n in self.job.user.fixed else None
+                for n in self.knots.names
+            ),
+        )
+
+    def _ordered_joint_fit(
+        self, order: _KnotOrder, start_natural: ArrayLike, row: NDArray[np.float64]
+    ) -> FitResult:
+        """Joint fit with the knots as shares of an ordered, spaced placement.
+
+        The result is reported on the model's own parameters (knot times), so
+        callers see the same ``natural`` as from a plain joint fit; its
+        ``free_values`` and ``compiled`` stay on the shares.
+        """
+        job = self.job
+        start = np.asarray(start_natural, dtype=np.float64)
+        model = _OrderedKnotModel(
+            job.model.birth,
+            job.model.death,
+            job.model.knots,
+            job.model.disasters,
+            order,
+        )
+        constraints = Constraints(
+            fixed={
+                k: v for k, v in job.user.fixed.items() if k not in self.knots.names
+            },
+            equal=job.user.equal,
+        )
+        result = _probed(
+            "joint",
+            job.data,
+            model,
+            constraints=constraints,
+            init=np.concatenate(
+                [start[: self.n_rates], order.fractions(start[self.n_rates :])]
+            ),
+            compute_covariance=False,
+            seed=_child_seed(job.seed, _TAG_JOINT, row),
+            **job.fit_kwargs,
+        )
+        natural = np.asarray(result.natural)
+        times = np.asarray(order.times(jnp.asarray(natural[self.n_rates :])))
+        params = {
+            name: float(v)
+            for name, v in zip(
+                job.model.names,
+                np.concatenate([natural[: self.n_rates], times]),
+                strict=True,
+            )
+        }
+        return dataclasses.replace(
+            result, model=job.model, constraints=job.user, params=params
+        )
 
     def _record_joint(self, joint: FitResult) -> None:
         """Record a joint fit if it is finite and keeps the knots apart."""
@@ -875,6 +1154,8 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     seed: int | None = 0,
     starts: Sequence[ArrayLike] = (),
     start_rates: Sequence[ArrayLike | None] | None = None,
+    knot_tol: float | None = None,
+    ll_tol: float = 0.01,
     **fit_kwargs: Any,
 ) -> KnotFitResult:
     r"""Fit rates and knot times by profile likelihood over the knots.
@@ -944,6 +1225,14 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
         Parallel to ``starts``: a natural-scale parameter vector (rates then
         knots, as from :func:`nested_start`) whose rate part warm-starts the
         first fit at that placement (``None`` entries are allowed).
+    knot_tol : float, optional
+        Resolution of the ``"brent"`` search, in the units of the knot times:
+        each scalar search over a knot stops when its bracket is this narrow, and
+        the sweeps over several knots stop when no knot moves more.
+        Default: $10^{-3}$ of the knot's range.
+    ll_tol : float
+        The sweeps of ``"brent"`` over several knots stop when a sweep raises
+        the log-likelihood by less than this (default 0.01).
     **fit_kwargs
         Forwarded to :func:`~bdpinf.inference.fitting.fit` (for example
         ``n_starts``, ``n_nodes``, or ``init`` for the first placement).
@@ -955,7 +1244,8 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     Raises
     ------
     ValueError
-        If the model has no free knots, every knot is fixed, constraints put a
+        If ``knot_tol`` is not positive, ``ll_tol`` is negative, the model has no
+        free knots, every knot is fixed, constraints put a
         knot in an equality group, fixed knots are closer than ``min_spacing``,
         no placement fits at that spacing, none gives a finite likelihood, or a
         start has the wrong length, lies outside the knot ranges, or
@@ -964,6 +1254,12 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     """
     groups = as_groups(data)
     knots, user, free_idx = _check_inputs(model, constraints)
+    if knot_tol is not None and not knot_tol > 0:
+        msg = "knot_tol must be positive"
+        raise ValueError(msg)
+    if ll_tol < 0:
+        msg = "ll_tol must not be negative"
+        raise ValueError(msg)
     fit_kwargs.pop("compute_covariance", None)
     init = fit_kwargs.pop("init", None)
     k = len(free_idx)
@@ -986,6 +1282,8 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
         de_maxiter,
         clean_starts,
         clean_rates,
+        knot_tol,
+        ll_tol,
     )
 
     if not thorough:
