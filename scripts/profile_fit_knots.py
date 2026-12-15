@@ -291,6 +291,8 @@ def run_search(
 ) -> tuple[Any, dict[str, Any]]:
     """Run ``fit_knots`` under the recorder; return the result and the report."""
     constraints, kwargs = search_inputs(case, model, args)
+    if args.search_nodes is not None:
+        kwargs["search_nodes"] = args.search_nodes or None
     saved = (knots_module._THOROUGH_METHODS, knots_module._MAX_BRENT_SWEEPS)  # noqa: SLF001
     if args.method != "default":
         kwargs["thorough"] = True
@@ -358,6 +360,8 @@ def run_search(
         "result": {
             "log_likelihood": result.log_likelihood,
             "knot_times": [float(t) for t in result.knot_times],
+            "search_nodes": result.search_nodes,
+            "node_fallback": result.node_fallback,
             "params": {n: float(v) for n, v in result.fit.params.items()},
         },
     }
@@ -566,6 +570,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--kind", choices=KINDS, help="model family (default: the case's)")
     p.add_argument("--k", type=int, help="number of free knots (default: the case's)")
     p.add_argument("--max-sweeps", type=int, help="cap the Brent sweeps")
+    p.add_argument(
+        "--search-nodes",
+        type=int,
+        help="quadrature nodes of the search (0: the fit's n_nodes, no check); "
+        "default: fit_knots' own",
+    )
     p.add_argument(
         "--method",
         choices=("brent", "de-profile", "grid-newton", "default"),

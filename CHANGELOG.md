@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `inference.fit_knots`: `knot_tol` (resolution of the `"brent"` search, in knot-time units) and `ll_tol` (default 0.01; the sweeps of `"brent"` stop when a sweep gains less).
+- `inference.fit_knots`: `search_nodes` (default 8) and `node_tol` (default 0.05).
+  The profile and joint fits of the search use `search_nodes` quadrature nodes per segment; the final fit and polish use `n_nodes`.
+  The best fit of each method is re-evaluated at `n_nodes`, and the search is rerun at `n_nodes` (with a logged warning) if a value is off by more than `node_tol` or the methods rank differently.
+  `KnotFitResult` gains `search_nodes` and `node_fallback`; `search_nodes=None` searches at `n_nodes`.
+- `inference.fitting.log_likelihood_at`: log-likelihood at a parameter vector, sharing the jitted objective of `fit`.
 
 ### Changed
 

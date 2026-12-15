@@ -829,6 +829,39 @@ def _prepare_problem(
     )
 
 
+def log_likelihood_at(  # mirrors the options of ``fit``
+    groups: Sequence[AgeData],
+    model: BirthDeathModel,
+    constraints: Constraints,
+    natural: ArrayLike,
+    *,
+    condition_on_survival: bool = True,
+    n_nodes: int = DEFAULT_NODES,
+    pad_to_bucket: bool = True,
+    hessian_mode: str = DEFAULT_HESSIAN_MODE,
+) -> float:
+    """Return the log-likelihood at a natural-scale parameter vector, unfitted.
+
+    Shares the jitted objective of :func:`fit`, so repeated calls with the same
+    model, constraints and ``n_nodes`` do not recompile.
+    Parameters that ``constraints`` fix or tie take the values the constraints
+    give; ``natural`` supplies the rest.
+    """
+    compiled = constraints.compile(model.params)
+    problem = _prepare_problem(
+        groups,
+        model,
+        compiled,
+        condition_on_survival=condition_on_survival,
+        n_nodes=n_nodes,
+        pad_to_bucket=pad_to_bucket,
+        hessian_mode=hessian_mode,
+        tol=1e-6,
+    )
+    free = jnp.asarray(compiled.reduce(np.asarray(natural, dtype=np.float64)))
+    return -float(problem.nll(free))
+
+
 def _first_start(
     problem: _Problem,
     init: InitSpec | None,

@@ -71,7 +71,12 @@ import scipy.stats.qmc
 from numpy.typing import ArrayLike, NDArray
 
 from bdpinf.inference.constraints import Constraints
-from bdpinf.inference.fitting import FitResult, fit
+from bdpinf.inference.fitting import (
+    DEFAULT_HESSIAN_MODE,
+    FitResult,
+    fit,
+    log_likelihood_at,
+)
 from bdpinf.inference.likelihood import AgeData, as_groups
 from bdpinf.inference.rate_models import (
     BirthDeathModel,
@@ -79,6 +84,7 @@ from bdpinf.inference.rate_models import (
     Param,
     PiecewiseConstantModel,
 )
+from bdpinf.models.math_general import DEFAULT_NODES
 
 __all__ = [
     "KnotFitResult",
@@ -222,6 +228,13 @@ class KnotFitResult:
     runner_up_gap : float
         Log-likelihood gap from the best to the best placement that is distinct
         from it in that sense (``inf`` if none was evaluated).
+    search_nodes : int
+        Quadrature nodes per segment of the search that produced the placement:
+        ``search_nodes`` of :func:`fit_knots`, or ``n_nodes`` when that search
+        was not used or was rerun.
+    node_fallback : bool
+        Whether the check of the cheap search failed and the search was rerun
+        at the full node count.
 
     """
 
@@ -236,6 +249,8 @@ class KnotFitResult:
     n_starts: int = 0
     n_distinct_optima: int = 1
     runner_up_gap: float = float("inf")
+    search_nodes: int = DEFAULT_NODES
+    node_fallback: bool = False
 
     @property
     def converged(self) -> bool:
@@ -256,6 +271,13 @@ class KnotFitResult:
     def kkt_residual(self) -> float | None:
         """KKT residual of the final fit (``None`` if the constrained step skipped)."""
         return self.fit.kkt_residual
+
+
+def _is_piecewise_constant(model: BirthDeathModel) -> bool:
+    """Whether both rates are piecewise constant (exact likelihood, no quadrature)."""
+    return isinstance(model.birth, PiecewiseConstantModel) and isinstance(
+        model.death, PiecewiseConstantModel
+    )
 
 
 def _has_wall(model: BirthDeathModel) -> bool:
@@ -964,9 +986,7 @@ class _KnotSearch:
         within the ranges and at least ``min_spacing`` apart, as happens when a
         fixed knot sits out of order among the free ones.
         """
-        if isinstance(self.job.model.birth, PiecewiseConstantModel) and isinstance(
-            self.job.model.death, PiecewiseConstantModel
-        ):
+        if _is_piecewise_constant(self.job.model):
             # The likelihood jumps in a knot, and a joint fit ends on a jump, where
             # the last bit of the knot time decides the value; keep the plain form.
             return None
@@ -1106,6 +1126,104 @@ def _check_inputs(
     return knots, user, free_idx
 
 
+def _node_values(
+    job: _Search,
+    found: dict[str, tuple[MethodResult, NDArray[np.float64]]],
+    n_nodes: int,
+) -> dict[str, float]:
+    """Log-likelihood of each method's best fit re-evaluated at ``n_nodes`` nodes."""
+    opts = job.fit_kwargs
+    return {
+        name: log_likelihood_at(
+            job.data,
+            job.model,
+            job.user,
+            natural,
+            condition_on_survival=opts.get("condition_on_survival", True),
+            n_nodes=n_nodes,
+            pad_to_bucket=opts.get("pad_to_bucket", True),
+            hessian_mode=opts.get("hessian_mode", DEFAULT_HESSIAN_MODE),
+        )
+        for name, (_, natural) in found.items()
+    }
+
+
+def _node_check_passes(
+    found: dict[str, tuple[MethodResult, NDArray[np.float64]]],
+    full: dict[str, float],
+    node_tol: float,
+) -> bool:
+    """Whether the search values match the full values and rank the methods alike.
+
+    Two methods count as tied, and may swap places, when their values differ
+    by at most ``node_tol`` in both evaluations.
+    """
+    names = list(found)
+    cheap = {n: found[n][0].log_likelihood for n in names}
+    if any(not abs(cheap[n] - full[n]) <= node_tol for n in names):
+        return False
+    for i, a in enumerate(names):
+        for b in names[i + 1 :]:
+            if max(abs(cheap[a] - cheap[b]), abs(full[a] - full[b])) <= node_tol:
+                continue
+            if (cheap[a] > cheap[b]) != (full[a] > full[b]):
+                return False
+    return True
+
+
+def _run_all(
+    job: _Search, names: Sequence[str], n_workers: int
+) -> dict[str, tuple[MethodResult, NDArray[np.float64]]]:
+    """Run the methods, in parallel processes when there are several workers."""
+    if len(names) > 1 and n_workers > 1:
+        found = _run_parallel(names, n_workers, job)
+    else:
+        found = _run_methods(names, job)
+    if not found:
+        msg = "No knot placement gives a finite likelihood"
+        raise ValueError(msg)
+    return found
+
+
+def _search(
+    job: _Search,
+    names: Sequence[str],
+    n_workers: int,
+    *,
+    full_nodes: int,
+    node_tol: float,
+    cheap: bool,
+) -> tuple[dict[str, tuple[MethodResult, NDArray[np.float64]]], _Search, bool]:
+    """Run the methods; check a cheap search at ``full_nodes`` and rerun if it fails.
+
+    Returns the methods' results, the job that produced them and whether the
+    rerun happened.
+    """
+    found = _run_all(job, names, n_workers)
+    if not cheap:
+        return found, job, False
+    full = _node_values(job, found, full_nodes)
+    if _node_check_passes(found, full, node_tol):
+        checked = {
+            n: (dataclasses.replace(r, log_likelihood=full[n]), x)
+            for n, (r, x) in found.items()
+        }
+        return checked, job, False
+    logger.warning(
+        "fit_knots: the search at %d nodes differs from %d nodes by more than %g "
+        "or ranks the methods differently (search, full): %s; "
+        "rerunning the search at %d nodes",
+        job.fit_kwargs["n_nodes"],
+        full_nodes,
+        node_tol,
+        {n: (found[n][0].log_likelihood, full[n]) for n in found},
+        full_nodes,
+    )
+    free_idx = job.free_idx
+    rerun = _rerun_job(job, found, free_idx, full_nodes)
+    return _run_all(rerun, names, n_workers), rerun, True
+
+
 def _polished(
     data: Sequence[AgeData],
     model: BirthDeathModel,
@@ -1156,6 +1274,8 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     start_rates: Sequence[ArrayLike | None] | None = None,
     knot_tol: float | None = None,
     ll_tol: float = 0.01,
+    search_nodes: int | None = 8,
+    node_tol: float = 0.05,
     **fit_kwargs: Any,
 ) -> KnotFitResult:
     r"""Fit rates and knot times by profile likelihood over the knots.
@@ -1233,6 +1353,24 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     ll_tol : float
         The sweeps of ``"brent"`` over several knots stop when a sweep raises
         the log-likelihood by less than this (default 0.01).
+    search_nodes : int, optional
+        Gauss-Legendre nodes per segment for the profile and joint fits of the
+        search (default 8, a few times cheaper than the default of 32).
+        The final fit and the polish use ``n_nodes`` from ``fit_kwargs``.
+        After the search, the best fit of each method is re-evaluated at
+        ``n_nodes``.
+        If any value differs from its search value by more than ``node_tol``,
+        or the methods rank differently (methods within ``node_tol`` of each
+        other count as tied), a warning is logged and the search is rerun at
+        ``n_nodes``, started from the placements and rates the first search
+        found (see ``starts`` and ``start_rates``).
+        ``None`` searches at ``n_nodes`` with no check, as do models with
+        piecewise-constant rates, whose likelihood needs no quadrature.
+        Eight nodes lose accuracy where a rate times a segment length is
+        large (for example a birth rate near 2 per year over 1500 years).
+    node_tol : float
+        Largest log-likelihood difference between the search nodes and
+        ``n_nodes`` that the check accepts (default 0.05).
     **fit_kwargs
         Forwarded to :func:`~bdpinf.inference.fitting.fit` (for example
         ``n_starts``, ``n_nodes``, or ``init`` for the first placement).
@@ -1244,7 +1382,8 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     Raises
     ------
     ValueError
-        If ``knot_tol`` is not positive, ``ll_tol`` is negative, the model has no
+        If ``knot_tol`` is not positive, ``ll_tol`` or ``node_tol`` is negative,
+        ``search_nodes`` is below 1, the model has no
         free knots, every knot is fixed, constraints put a
         knot in an equality group, fixed knots are closer than ``min_spacing``,
         no placement fits at that spacing, none gives a finite likelihood, or a
@@ -1260,12 +1399,25 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     if ll_tol < 0:
         msg = "ll_tol must not be negative"
         raise ValueError(msg)
+    if node_tol < 0:
+        msg = "node_tol must not be negative"
+        raise ValueError(msg)
+    if search_nodes is not None and search_nodes < 1:
+        msg = "search_nodes must be at least 1"
+        raise ValueError(msg)
     fit_kwargs.pop("compute_covariance", None)
     init = fit_kwargs.pop("init", None)
     k = len(free_idx)
     default_candidates, default_polish, de_maxiter = _default_effort(k)
     n_candidates = default_candidates if n_candidates is None else n_candidates
     n_polish = default_polish if n_polish is None else n_polish
+    full_nodes = int(fit_kwargs.get("n_nodes", DEFAULT_NODES))
+    cheap = (
+        search_nodes is not None
+        and search_nodes != full_nodes
+        and not _is_piecewise_constant(model)
+    )
+    used_nodes = int(search_nodes) if cheap and search_nodes is not None else full_nodes
     clean_starts, clean_rates = _check_starts(
         starts, start_rates, [knots.ranges[i] for i in free_idx]
     )
@@ -1277,7 +1429,7 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
         n_candidates,
         seed,
         init,
-        dict(fit_kwargs),
+        {**fit_kwargs, "n_nodes": used_nodes},
         n_polish,
         de_maxiter,
         clean_starts,
@@ -1291,13 +1443,10 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
     else:
         names = _THOROUGH_METHODS
     n_workers = workers if workers is not None else min(len(names), os.cpu_count() or 1)
-    if len(names) > 1 and n_workers > 1:
-        found = _run_parallel(names, n_workers, job)
-    else:
-        found = _run_methods(names, job)
-    if not found:
-        msg = "No knot placement gives a finite likelihood"
-        raise ValueError(msg)
+
+    found, job, fallback = _search(
+        job, names, n_workers, full_nodes=full_nodes, node_tol=node_tol, cheap=cheap
+    )
 
     winner = max(found, key=lambda m: found[m][0].log_likelihood)
     best_result, best_natural = found[winner]
@@ -1353,6 +1502,34 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
         n_starts=len(clean_starts),
         n_distinct_optima=n_distinct,
         runner_up_gap=gap,
+        search_nodes=full_nodes if (fallback or not cheap) else used_nodes,
+        node_fallback=fallback,
+    )
+
+
+def _rerun_job(
+    job: _Search,
+    found: dict[str, tuple[MethodResult, NDArray[np.float64]]],
+    free_idx: list[int],
+    n_nodes: int,
+) -> _Search:
+    """Return the search at ``n_nodes`` nodes, started from the cheap result."""
+    rows = list(job.starts)
+    rates = list(job.start_rates)
+    seen = {_key(np.sort(np.asarray(r, dtype=np.float64))) for r in rows}
+    for result, natural in found.values():
+        free = np.sort(result.knot_times[free_idx])
+        key = _key(free)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(tuple(float(t) for t in free))
+        rates.append(tuple(float(v) for v in np.ravel(natural)))
+    return dataclasses.replace(
+        job,
+        fit_kwargs={**job.fit_kwargs, "n_nodes": n_nodes},
+        starts=tuple(rows),
+        start_rates=tuple(rates),
     )
 
 

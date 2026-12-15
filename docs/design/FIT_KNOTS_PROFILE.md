@@ -78,6 +78,16 @@ The default stays at 32 nodes:
 Cases that do not need more can pass `n_nodes=8` to `fit` or `fit_knots`
 for a Hessian two to three times cheaper.
 
+`fit_knots` uses this by default.
+Its profile and joint fits run at `search_nodes=8`, and the final fit and the polish at `n_nodes`.
+It then re-evaluates the best fit of each method at `n_nodes`.
+If any value differs from the search value by more than `node_tol` (0.05),
+or two methods more than `node_tol` apart change order,
+it logs a warning and reruns the search at `n_nodes`,
+started from the placements and rates of the first search
+(`KnotFitResult.node_fallback`).
+A case like B above takes this path.
+
 The default Hessian mode is `fwd-rev`.
 At the defaults the Hessian takes about 25 ms for pl, 62 ms for pchip, 61 ms for cubic_natural and 67 ms for cubic_clamped
 on the case A benchmark fits ($k = 3$, 9–11 free parameters).

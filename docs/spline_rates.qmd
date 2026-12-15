@@ -85,6 +85,9 @@ Covariances at a wall optimum are not valid in the constrained directions (the H
 Linear and constant models never take this step, and `fit(..., constrained=False)` switches it off.
 `fit_knots` stops Newton after ten iterations in each profile fit over a fixed placement and finishes it on the constrained solver; every joint fit that competes for the final choice (all methods, the polished candidates and the user `starts`) and the final fit run the constrained solver too, so placements are ranked by constrained log-likelihoods.
 The joint fits take the knots as increasing times with the minimum spacing built in, so they stay in the feasible placements.
+The search runs at `search_nodes=8` quadrature nodes per segment and the final fit at `n_nodes` (32 by default).
+`fit_knots` re-evaluates each method's best fit at `n_nodes` and, if a value is off by more than `node_tol` (0.05) or the methods rank differently, reruns the search at `n_nodes` from that result, with a logged warning.
+Eight nodes lose accuracy where a rate times a segment length is large, for example a birth rate near 2 per year over 1 500 years.
 
 An optimum on the wall means the fitted rate touches zero; this is evidence that a linear or `pchip` rate is the better description.
 
