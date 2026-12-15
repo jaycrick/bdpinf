@@ -16,13 +16,26 @@ Reports to JSON, for one case:
     piecewise-linear, pchip, natural-cubic and clamped-cubic models at the
     same knots.
 
-A case is an ``.npz`` file with ``ages`` (all groups concatenated),
+A case is a ``.pkl`` file (below) or an ``.npz`` file with ``ages``
+(all groups concatenated),
 ``group_sizes``, ``spine_ages`` (one per group, NaN for none), ``end_time``,
 ``spec`` (a JSON string) and optionally ``warm_start`` (a natural parameter
 vector of the model).
 The spec holds ``kind`` (``pl``, ``pchip``, ``cubic_natural`` or
 ``cubic_clamped``), ``k``, and optionally ``death_kind``, ``bounds``,
 ``min_spacing``, ``min_birth``, ``min_death``, ``fixed`` and ``equal``.
+
+A ``.pkl`` case, written by a downstream exporter, is a pickled dict holding the
+real objects of a ladder fit: ``data`` (an ``AgeData`` or a list of them), ``model``,
+``constraints``, ``warm_start`` (natural parameters in ``model.names`` order),
+optionally ``starts`` and ``start_rates``, ``fit_kwargs`` (keywords for
+``fit_knots``, e.g. ``thorough``, ``seed``, ``condition_on_survival``, ``n_nodes``),
+``stored_log_likelihood``, ``record_id`` and ``source``.
+Its model, constraints and keywords are used as they are, except that
+``--method`` (default ``brent``) overrides ``thorough``; the micro-benchmark is skipped.
+The classes it holds must be importable, so put the downstream ``src`` on
+``PYTHONPATH`` when loading it.
+``--evaluate-only`` prints the log-likelihood at ``warm_start`` beside the stored one.
 
 Usage
 -----
@@ -36,6 +49,7 @@ import contextlib
 import cProfile
 import json
 import os
+import pickle
 import statistics
 import time
 from collections.abc import Callable
@@ -116,6 +130,21 @@ def load_case(path: Path) -> dict[str, Any]:
             "spec": json.loads(str(z["spec"])),
             "warm_start": np.asarray(z["warm_start"]) if "warm_start" in z else None,
         }
+
+
+def load_pickle_case(path: Path) -> dict[str, Any]:
+    """Read a pickled case (see the module docstring)."""
+    with path.open("rb") as fh:
+        case = pickle.load(fh)  # cases are written by our own exporters
+    case["spec"] = {"kind": case.get("record_id", "pickle"), "k": case["model"].n_knots}
+    case["pickle"] = True
+    return case
+
+
+def case_groups(case: dict[str, Any]) -> list[AgeData]:
+    """Return the data of a case as a list of independent groups."""
+    data = case["data"]
+    return list(data) if isinstance(data, list | tuple) else [data]
 
 
 def build_data(case: dict[str, Any]) -> AgeData:
@@ -228,18 +257,35 @@ def install(recorder: Recorder) -> Callable[[], None]:
 # ---------------------------------------------------------------------------
 
 
-def run_search(
-    data: AgeData, model: Any, case: dict[str, Any], args: argparse.Namespace
-) -> tuple[Any, dict[str, Any]]:
-    """Run ``fit_knots`` under the recorder; return the result and the report."""
+def search_inputs(
+    case: dict[str, Any], model: Any, args: argparse.Namespace
+) -> tuple[Constraints, dict[str, Any]]:
+    """Return the constraints and ``fit_knots`` keywords of a case."""
+    if case.get("pickle"):
+        kwargs: dict[str, Any] = {"seed": args.seed, "workers": 1, **case["fit_kwargs"]}
+        if case.get("starts"):
+            kwargs["starts"] = list(case["starts"])
+            kwargs["start_rates"] = list(case["start_rates"])
+        if args.cold:
+            for key in ("init", "starts", "start_rates"):
+                kwargs.pop(key, None)
+        return case["constraints"], kwargs
     spec = case["spec"]
     constraints = Constraints(fixed=spec.get("fixed", {}), equal=spec.get("equal", []))
-    kwargs: dict[str, Any] = {"seed": args.seed, "workers": 1}
+    kwargs = {"seed": args.seed, "workers": 1}
     warm = case["warm_start"]
     if warm is not None and len(warm) == len(model.names):
         n_rates = model.n_birth + model.n_death
         kwargs["starts"] = [np.asarray(warm)[n_rates:]]
         kwargs["start_rates"] = [np.asarray(warm)]
+    return constraints, kwargs
+
+
+def run_search(
+    data: AgeData, model: Any, case: dict[str, Any], args: argparse.Namespace
+) -> tuple[Any, dict[str, Any]]:
+    """Run ``fit_knots`` under the recorder; return the result and the report."""
+    constraints, kwargs = search_inputs(case, model, args)
     saved = (knots_module._THOROUGH_METHODS, knots_module._MAX_BRENT_SWEEPS)  # noqa: SLF001
     if args.method != "default":
         kwargs["thorough"] = True
@@ -366,18 +412,26 @@ def bench_evaluation(
 
 
 def evaluate_warm_start(
-    data: AgeData, model: Any, warm: np.ndarray | None
+    data: AgeData | list[AgeData],
+    model: Any,
+    warm: np.ndarray | None,
+    constraints: Constraints | None = None,
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Log-likelihood at the case's warm start (checks an exported case)."""
+    """Log-likelihood at the case's warm start (checks an exported case).
+
+    ``options`` may carry the ``condition_on_survival`` and ``n_nodes`` of the fit.
+    """
     if warm is None or len(warm) != len(model.names):
         return {"log_likelihood": None}
-    compiled = Constraints().compile(model.params)
+    options = options or {}
+    compiled = (constraints or Constraints()).compile(model.params)
     problem = _prepare_problem(
-        [data],
+        list(data) if isinstance(data, list | tuple) else [data],
         model,
         compiled,
-        condition_on_survival=True,
-        n_nodes=32,
+        condition_on_survival=options.get("condition_on_survival", True),
+        n_nodes=options.get("n_nodes", 32),
         pad_to_bucket=True,
         hessian_mode="fwd-fwd",
         tol=1e-6,
@@ -389,7 +443,14 @@ def evaluate_warm_start(
 def summary(report: dict[str, Any]) -> str:
     """Format a few lines for the terminal."""
     if "timing" not in report:
-        return f"log-likelihood at the warm start: {report['evaluate']}"
+        e = report["evaluate"]
+        text = f"log-likelihood at the warm start: {e['log_likelihood']!r}"
+        if "stored_log_likelihood" in e:
+            text += (
+                f"; stored {e['stored_log_likelihood']!r}"
+                f"; difference {e['difference']!r}"
+            )
+        return text
     t, c, k = report["timing"], report["counts"], report["compile"]
     return (
         f"total {t['total_seconds']:.2f} s; inner fits {c['inner_fits']} "
@@ -405,7 +466,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse the command line."""
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     src = p.add_mutually_exclusive_group(required=True)
-    src.add_argument("--case", type=Path, help="an .npz case file")
+    src.add_argument("--case", type=Path, help="a .pkl or .npz case file")
     src.add_argument("--synthetic", action="store_true", help="a small simulated case")
     p.add_argument("--kind", choices=KINDS, help="model family (default: the case's)")
     p.add_argument("--k", type=int, help="number of free knots (default: the case's)")
@@ -416,6 +477,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="brent",
         help="run only this method; 'default' is fit_knots' own choice "
         "(grid-newton for several knots); default: brent",
+    )
+    p.add_argument(
+        "--cold", action="store_true", help="a .pkl case: drop its warm starts"
     )
     p.add_argument("--evaluate-only", action="store_true", help="skip the search")
     p.add_argument("--no-bench", action="store_true", help="skip the micro-benchmark")
@@ -433,21 +497,36 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     args = parse_args(argv)
     if args.synthetic:
         case = synthetic_case(args.kind or "pchip", args.k or 2, args.seed)
+    elif args.case.suffix == ".pkl":
+        case = load_pickle_case(args.case)
     else:
         case = load_case(args.case)
     kind = args.kind or case["spec"]["kind"]
     k = args.k or case["spec"]["k"]
-    if args.save_case:
+    if args.save_case and not case.get("pickle"):
         save_case(case, args.save_case)
-    data = build_data(case)
-    model = build_model(case["spec"], case["end_time"], kind, k)
+    if case.get("pickle"):
+        data, model = case_groups(case), case["model"]
+    else:
+        data = build_data(case)
+        model = build_model(case["spec"], case["end_time"], kind, k)
     report: dict[str, Any] = {"case": {"kind": kind, "k": k}}
+    if case.get("pickle"):
+        report["case"]["source"] = case.get("source")
     if args.evaluate_only:
-        report["evaluate"] = evaluate_warm_start(data, model, case["warm_start"])
+        options = case.get("fit_kwargs", {}) if case.get("pickle") else None
+        report["evaluate"] = evaluate_warm_start(
+            data, model, case["warm_start"], case.get("constraints"), options
+        )
+        if case.get("stored_log_likelihood") is not None:
+            stored = float(case["stored_log_likelihood"])
+            report["evaluate"]["stored_log_likelihood"] = stored
+            ll = report["evaluate"]["log_likelihood"]
+            report["evaluate"]["difference"] = None if ll is None else ll - stored
     else:
         result, search = run_search(data, model, case, args)
         report.update(search)
-        if not args.no_bench:
+        if not args.no_bench and not case.get("pickle"):
             report["bench"] = bench_evaluation(
                 data, case, np.asarray(result.knot_times), args.bench_repeats
             )

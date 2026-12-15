@@ -2,12 +2,14 @@
 
 import importlib.util
 import json
+import pickle
 import sys
 from pathlib import Path
 from types import ModuleType
 
 import numpy as np
 
+from bdpinf.inference import Constraints, fit
 from bdpinf.inference import knots as knots_module
 
 _METHODS = knots_module._THOROUGH_METHODS
@@ -72,3 +74,39 @@ class TestProfileFitKnots:
         bench = script.bench_evaluation(data, case, np.array([50.0]), 1)
         assert set(bench) == set(script.KINDS)
         assert all(v["hessian_ms"] > 0 for v in bench.values())
+
+    def test_pickle_case_round_trip(self, tmp_path: Path) -> None:
+        script = _load_script()
+        case = script.synthetic_case("pchip", 1, 0)
+        data = script.build_data(case)
+        model = script.build_model(case["spec"], case["end_time"], "pchip", 1)
+        constraints = Constraints(fixed={"tau0": 50.0})
+        start = fit(
+            data,
+            model,
+            constraints=constraints,
+            compute_covariance=False,
+            constrained=False,
+            max_iter=3,
+        )
+        stored = float(start.log_likelihood)
+        pkl = tmp_path / "case.pkl"
+        pkl.write_bytes(
+            pickle.dumps(
+                {
+                    "data": [data],
+                    "model": model,
+                    "constraints": constraints,
+                    "warm_start": np.asarray(start.natural),
+                    "fit_kwargs": {"thorough": False},
+                    "stored_log_likelihood": stored,
+                    "record_id": "synthetic",
+                    "source": {"repo": "bdpinf"},
+                }
+            )
+        )
+        out = tmp_path / "e.json"
+        script.main(["--case", str(pkl), "--evaluate-only", "--out", str(out)])
+        evaluate = json.loads(out.read_text())["evaluate"]
+        assert evaluate["stored_log_likelihood"] == stored
+        assert abs(evaluate["difference"]) < 1e-6
