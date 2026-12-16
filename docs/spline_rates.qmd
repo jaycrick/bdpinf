@@ -129,6 +129,9 @@ An equality group may tie parameters with an `interval` transform (a capped rate
 - `quadratic`, `cubic_natural` and `cubic_clamped` are *refinable*:
   `values_from_rate(f)` on a knot set that contains the knots of a spline $f$ of the same kind reproduces $f$ exactly (spline uniqueness), so a knot can be inserted without changing the function.
 - Splines of different degrees are **not** nested in one another (a $C^0$ linear rate is not a $C^1$ quadratic on the same knots), so compare kinds by AIC or BIC only.
+- `bdpinf.inference.cross_kind_start(model, fit, knot_times)` starts a model of one kind from a fit of another.
+  `cubic_natural` to `cubic_clamped` is exact (the clamped end slopes are the end derivatives of the natural spline).
+  Piecewise-linear to `pchip` or `cubic_natural` is approximate, and a start whose rate would dip below zero between knots has its slopes zeroed and its knot values shrunk towards their mean until it is feasible.
 - Knot locations are irregular parameters: the likelihood is not a smooth regular function of $\tau$, so counting each knot as one degree of freedom is conventional but probably under-penalises.
 
 ## Information criteria with searched knots

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `inference.knots.cross_kind_start`: natural parameters of a model of one rate kind from a fit of another (`cubic_natural` to `cubic_clamped` exactly; piecewise-linear to `pchip` or `cubic_natural` approximately), repaired so that no rate is negative.
 - `inference.fit_knots`: `knot_tol` (resolution of the `"brent"` search, in knot-time units) and `ll_tol` (default 0.01; the sweeps of `"brent"` stop when a sweep gains less).
 - `inference.fit_knots`: `search_nodes` (default 8) and `node_tol` (default 0.05).
   The profile and joint fits of the search use `search_nodes` quadrature nodes per segment; the final fit and polish use `n_nodes`.

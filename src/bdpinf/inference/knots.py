@@ -60,7 +60,7 @@ import multiprocessing
 import os
 import time
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, Protocol, get_args
 
 import jax
@@ -90,6 +90,7 @@ __all__ = [
     "KnotFitResult",
     "KnotMethod",
     "MethodResult",
+    "cross_kind_start",
     "evenly_spaced_knots",
     "fit_knots",
     "neighbour_placements",
@@ -1642,6 +1643,147 @@ def nested_start(
     fit_result = lower_fit.fit if isinstance(lower_fit, KnotFitResult) else lower_fit
     times = np.sort(np.asarray(new_knots, dtype=np.float64))
     return model.natural_from_rates(fit_result.birth, fit_result.death, times)
+
+
+def _feasible(model: BirthDeathModel, vec: NDArray[np.float64]) -> bool:
+    """Whether the rates of ``vec`` build and are nowhere negative."""
+    try:  # concrete spline rates validate non-negativity when built
+        rates = model.rates(jnp.asarray(vec))
+    except ValueError:
+        return False
+    for rate in rates:
+        low = getattr(rate, "min_values", None)
+        if low is not None and float(jnp.min(low())) < 0.0:
+            return False
+    return bool(np.all(np.isfinite(vec)))
+
+
+def cross_kind_start(
+    model: BirthDeathModel,
+    fit_result: "FitResult | KnotFitResult",
+    knot_times: ArrayLike,
+    *,
+    fixed: Mapping[str, float] | None = None,
+) -> jax.Array:
+    """Feasible natural parameters of ``model`` from a fit of another kind.
+
+    The fitted birth and death rate functions of ``fit_result`` are
+    re-expressed in the parametrisation of ``model`` with its knots at
+    ``knot_times``, exactly as :func:`nested_start` does
+    (:meth:`~bdpinf.inference.rate_models.BirthDeathModel.natural_from_rates`),
+    and the result is then made feasible: no rate is negative anywhere, so the
+    log-likelihood is finite.
+
+    Parameters
+    ----------
+    model : BirthDeathModel
+        The model to start, of any kind.
+    fit_result : FitResult or KnotFitResult
+        A fit of another (or the same) kind; only its fitted ``birth`` and
+        ``death`` rate functions are used.
+    knot_times : array-like
+        Every knot time of ``model`` (all of them, not only the free ones),
+        in any order.
+    fixed : mapping of str to float, optional
+        Values the fit will hold, by parameter name (for example
+        ``{"birth.knot3": 0.0}``), as in ``Constraints.fixed``.
+
+    Returns
+    -------
+    jax.Array
+        Natural parameters of ``model``, usable as ``init`` or as an entry of
+        ``start_rates`` of :func:`fit_knots`, like the result of
+        :func:`nested_start`.
+
+    Raises
+    ------
+    ValueError
+        If no feasible start can be built.
+
+    Notes
+    -----
+    Which mappings are exact:
+
+    - ``cubic_natural`` to ``cubic_clamped`` on the same knots is exact:
+      the clamped end slopes are the end derivatives of the natural spline,
+      so the function and the log-likelihood are the same.
+      A knot set that contains the old knots gives the same function too.
+      The result equals that of :func:`nested_start`, and is already feasible
+      whenever the natural spline is.
+    - Piecewise-linear to ``pchip`` and piecewise-linear to ``cubic_natural``
+      (and any other pair of kinds) are approximate: the new rate interpolates
+      the old one at the knots, with slopes by central differences where the
+      new family has them.
+      The log-likelihood generally differs from that of ``fit_result``.
+
+    Feasibility repair:
+    a spline can dip below zero between knots, where the likelihood is ``-inf``.
+    When the start does, for each of birth and death in turn:
+
+    1. the slope parameters are set to zero;
+    2. if the rate still dips, its knot values are shrunk towards their mean
+       by the factors 1/2, 1/4, ... down to 0 (a flat rate) until it does not.
+
+    Parameters named in ``fixed`` keep their fixed value in these checks
+    (and are not shrunk), so a birth rate held at zero at the end time is judged
+    as the fit will see it; the returned vector keeps the values of the
+    mapping.
+    A start that is feasible is returned unchanged.
+    No pair of kinds returns an infeasible start:
+    if no repair gives a feasible rate, a ``ValueError`` is raised.
+
+    """
+    natural = nested_start(model, fit_result, knot_times)
+    held = {n: float(v) for n, v in (fixed or {}).items()}
+    vec = np.array(natural, dtype=np.float64)
+    if _feasible_with(model, vec, held):
+        return natural
+    for side in ("birth.", "death."):
+        if _feasible_with(model, vec, held):
+            break
+        _repair_side(model, vec, held, side)
+    if not _feasible_with(model, vec, held):
+        msg = (
+            "no feasible start could be built from the fit: the rates stay "
+            "negative after zeroing slopes and flattening the knot values"
+        )
+        raise ValueError(msg)
+    return jnp.asarray(vec)
+
+
+def _feasible_with(
+    model: BirthDeathModel, vec: NDArray[np.float64], held: Mapping[str, float]
+) -> bool:
+    """Feasibility of ``vec`` with the ``held`` parameters at their values."""
+    probe = vec.copy()
+    index = {n: i for i, n in enumerate(model.names)}
+    for name, value in held.items():
+        probe[index[name]] = value
+    return _feasible(model, probe)
+
+
+def _repair_side(
+    model: BirthDeathModel,
+    vec: NDArray[np.float64],
+    held: Mapping[str, float],
+    side: str,
+) -> None:
+    """Zero the slopes, then shrink the knot values of ``side``, in ``vec``."""
+    index = {n: i for i, n in enumerate(model.names)}
+    slopes = [i for n, i in index.items() if n.startswith(side) and ".slope" in n]
+    if slopes:
+        vec[slopes] = 0.0
+    knots = [
+        i for n, i in index.items() if n.startswith(side + "knot") and n not in held
+    ]
+    if _feasible_with(model, vec, held) or not knots:
+        return
+    mean = float(vec[knots].mean())
+    original = vec[knots].copy()
+    for factor in (0.5, 0.25, 0.125, 0.0):
+        vec[knots] = mean + factor * (original - mean)
+        if _feasible_with(model, vec, held):
+            return
 
 
 def _insertions(
