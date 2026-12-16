@@ -10,7 +10,7 @@ one model per number of knots.
 ## Cases
 
   | Case                                        | Model                                                               | Data                  | Start                                                                                    |
-  | ---                                         | ---                                                                 | ---                   | ---                                                                                      |
+  | ------------------------------------------- | ------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------- |
   | A: `cubic_natural`, $k = 3$                  | natural cubic spline birth, logistic death with floor, 3 free knots | one group, date ranges | the ladder's forward-pass seeds: the $k - 1$ spline fit and the $k$ piecewise-linear fit |
   | B: `pchip`, $k = 4$ | pchip birth, scaled death curve, 4 knots                                | several groups          | the ladder's own fit of this model, insertion scan included                     |
 
@@ -19,10 +19,10 @@ reproduces the stored log-likelihood to within $10^{-10}$.
 
 ## Cost of one likelihood evaluation
 
-Median times on a workstation, case A data, $k = 3$, 32 Gauss–Legendre nodes per segment:
+Median times on a workstation, case A data, $k = 3$, 32 Gauss--Legendre nodes per segment:
 
   | Birth kind    | nll        | value and gradient | Hessian, `fwd-fwd` | Hessian, `fwd-rev` |
-  | ---           | ---        | ---                | ---                | ---                |
+  | ------------- | ---------- | ------------------ | ------------------ | ------------------ |
   | pl            | 2.4–4.2 ms | 5–8 ms             | 138–145 ms         | 41 ms              |
   | pchip         | 2.4–4.2 ms | 5–8 ms             | 606–715 ms         | 100 ms             |
   | cubic_natural | 2.4–4.2 ms | 5–8 ms             | 419 ms             |                    |
@@ -32,9 +32,9 @@ The value and the gradient cost the same for every kind;
 the gap between pchip and pl is entirely in the Hessian.
 `hessian_mode="fwd-rev"` gives the same Hessian
 (relative difference at most $3 \times 10^{-9}$; $4 \times 10^{-5}$ for the clamped spline on a scale of $10^8$)
-at a quarter to a sixth of the cost, after a first call of 7–17 s to compile.
+at a quarter to a sixth of the cost, after a first call of 7--17 s to compile.
 On these cases eight quadrature nodes per segment change the log-likelihood by at most $5 \times 10^{-9}$
-and make the Hessian a further 2–4 times cheaper;
+and make the Hessian a further 2--4 times cheaper;
 the next section shows a case where they do not suffice.
 
 ## Quadrature nodes
@@ -48,7 +48,7 @@ and the logistic case has a logistic death rate with floor 0.005 and a piecewise
 The case A rows are four benchmark fits, one per birth kind, with $k = 3$ free knots.
 
   | Case                                  | 8 nodes        | 12 nodes      | 16 nodes      |
-  | ---                                   | ---            | ---           | ---           |
+  | ------------------------------------- | -------------- | ------------- | ------------- |
   | synthetic, pl                         | 0e+00 / 8e-14  | 1e-13 / 6e-16 | 0e+00 / 9e-15 |
   | synthetic, pchip                      | 5e-13 / 2e-12  | 6e-14 / 2e-14 | 6e-14 / 2e-14 |
   | synthetic, pchip (both rates)         | 2e-11 / 1e-10  | 6e-14 / 5e-14 | 0e+00 / 4e-14 |
@@ -90,14 +90,14 @@ A case like B above takes this path.
 
 The default Hessian mode is `fwd-rev`.
 At the defaults the Hessian takes about 25 ms for pl, 62 ms for pchip, 61 ms for cubic_natural and 67 ms for cubic_clamped
-on the case A benchmark fits ($k = 3$, 9–11 free parameters).
+on the case A benchmark fits ($k = 3$, 9--11 free parameters).
 
 ## One search, by method
 
 Each run is one `fit_knots` call with one method on case A, on one cluster core.
 
   | Method      | Wall    | Inner fits | Profile evaluations | Failed | Newton iterations | Constrained post-step | Compile | Search ℓ   | Final ℓ    |
-  | ---         | ---     | ---        | ---                 | ---    | ---               | ---                   | ---     | ---        | ---        |
+  | ----------- | ------- | ---------- | ------------------- | ------ | ----------------- | --------------------- | ------- | ---------- | ---------- |
   | brent       | 802 s   | 112        | 271                 | 73     | 1 777             | 195 s (3 runs)        | 42 s    | −23 459.46 | −23 459.46 |
   | grid-newton | 2 651 s | 58         | 217                 | 84     | 4 355             | 736 s (6 runs)        | 54 s    | −23 412.26 | −23 327.24 |
   | de-profile  | 4 563 s | 207        | 774                 | 257    | 19 391            | 198 s (3 runs)        | 43 s    | −23 387.46 | −23 276.92 |
@@ -105,7 +105,7 @@ Each run is one `fit_knots` call with one method on case A, on one cluster core.
 The stored optimum is −23 270.47.
 Inner fits account for 89%, 86% and 93% of the wall time;
 the final fixed-knot fit and its polish take the rest.
-Compilation is 1–5% of the wall time:
+Compilation is 1--5% of the wall time:
 the jitted objective is cached across knot placements, and recompilation is not a cost.
 
 Three findings follow.
@@ -117,14 +117,14 @@ Three findings follow.
    and only 4 converge.
    The search therefore compares unconverged values:
    the final fit at the chosen knots, which runs the constrained post-step,
-   is 85–110 log-likelihood units above the search value.
+   is 85--110 log-likelihood units above the search value.
 2. **Joint fits leave the feasible region.**
    `FreeKnots` gives each knot its own interval transform over the shared range,
    and the minimum spacing is checked only after a fit.
    The joint rate-and-knot fits drift towards knots closer than the minimum spacing
-   (three knots within 30–80 years of each other)
+   (three knots within 30--80 years of each other)
    and are then rejected.
-   None of the joint fits converges; together they take 8–43% of the wall time.
+   None of the joint fits converges; together they take 8--43% of the wall time.
 3. **Brent starts from the model's own knots, not from the seeds.**
    Its coordinate searches begin at the knot times the model was built with,
    so the seeded starts reach it only through the joint fits.
@@ -168,7 +168,7 @@ case A data with a pchip birth rate, $k = 5$, 268 placements, 8 nodes),
 by the cause at the recorded point:
 
   | Case     | Cause            | Fits | Converged | Worst change in $\ell$ | Gain over 0.05 | Median gain | Wall (s) | Recorded wall (s) |
-  | ---      | ---              | ---  | ---       | ---                    | ---            | ---         | ---      | ---               |
+  | -------- | ---------------- | ---- | --------- | ---------------------- | -------------- | ----------- | -------- | ----------------- |
   | B | converged before | 42   | 42        | 0                      | 0              | 0           | 29       | 610               |
   | B | tie              | 29   | 29        | 0                      | 25             | 4.88        | 267      | 368               |
   | B | end slope        | 10   | 10        | 0                      | 9              | 8.69        | 78       | 83                |
@@ -189,7 +189,7 @@ At such rates 8 nodes are accurate at the optimum but not around it.
 From a shared warm start instead of the recorded end point, against the L-BFGS-B and second trust-region stages:
 
   | Case     | Fits | Converged | Converged without the finish | Better by over 0.05 | Worse by over 0.05 | Wall (s) | Wall without (s) |
-  | ---      | ---  | ---       | ---                          | ---                 | ---                | ---      | ---              |
+  | -------- | ---- | --------- | ---------------------------- | ------------------- | ------------------ | -------- | ---------------- |
   | B | 27   | 27        | 10                           | 6                   | 1 (0.16)           | 502      | 570              |
   | A | 90   | 89        | 72                           | 19                  | 0                  | 117      | 95               |
 
