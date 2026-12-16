@@ -239,6 +239,27 @@ class TestFinish:
         assert outcome.kinks == outcome.bounds == ()
         assert -outcome.nll == pytest.approx(free.log_likelihood, abs=1e-6)
 
+    def test_a_rising_rate_is_held_only_near_a_finite_cap(self) -> None:
+        problem = _problem(_data(0, _FALLING))
+        finisher = pchip_finish._Finisher(
+            problem,
+            _MODEL,
+            fitting._PENALTY,
+            pchip_finish._pchip_rates(_MODEL, problem.compiled),
+        )
+        rates = np.full(finisher.n_free, 0.004)
+        rising = pchip_finish._Eval(0.0, -np.ones_like(rates), -np.ones_like(rates))
+
+        def held(cap: float) -> list[str]:
+            finisher.hi = np.full_like(rates, cap)
+            z = finisher._prepare(rates)
+            rows = finisher._bound_rows(z, rising, crawling=False)
+            return [row.kind for row in rows]
+
+        assert held(np.inf) == []
+        assert held(1.05 * 0.004) == []
+        assert held(0.004) == ["upper"] * len(rates)
+
     def test_a_failed_finish_returns_the_earlier_point(
         self, bound: tuple[AgeData, FitResult], monkeypatch: pytest.MonkeyPatch
     ) -> None:

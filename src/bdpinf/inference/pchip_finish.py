@@ -348,12 +348,15 @@ class _Finisher:
         it is within ``_NEAR`` of the bound or, if the Newton method is crawling
         (see :meth:`_advance`), its own Newton step (gradient over curvature)
         reaches it.
+        A coordinate with no bound on a side is never held there.
         """
-        step = np.full(self.n_free, -np.inf)
+        reach = np.zeros(self.n_free)
         if crawling:
             diag = np.diag(self._hessian(z, ev))
             with np.errstate(all="ignore"):
-                step = np.where(diag > 0, ev.gz / np.where(diag > 0, diag, 1.0), np.inf)
+                reach = np.where(
+                    diag > 0, np.abs(ev.gz) / np.where(diag > 0, diag, 1.0), np.inf
+                )
         width = self.hi - self.lo
         out = []
         for k in range(self.n_free):
@@ -362,14 +365,18 @@ class _Finisher:
             near = _NEAR * self.scale[k]
             to_lo = z[k] - self.floor_lo[k]
             to_hi = self.floor_hi[k] - z[k]
-            if ev.gz[k] > 0 and (
-                to_lo <= near or (step[k] >= to_lo and to_lo <= _EDGE * width[k])
+            if (
+                ev.gz[k] > 0
+                and np.isfinite(to_lo)
+                and (to_lo <= near or (reach[k] >= to_lo and to_lo <= _EDGE * width[k]))
             ):
                 out.append(
                     _Row(f"{self.names[k]} lower", unit, self.floor_lo[k], "lower", k)
                 )
-            elif ev.gz[k] < 0 and (
-                to_hi <= near or (-step[k] >= to_hi and to_hi <= _EDGE * width[k])
+            elif (
+                ev.gz[k] < 0
+                and np.isfinite(to_hi)
+                and (to_hi <= near or (reach[k] >= to_hi and to_hi <= _EDGE * width[k]))
             ):
                 out.append(
                     _Row(f"{self.names[k]} upper", unit, self.floor_hi[k], "upper", k)
