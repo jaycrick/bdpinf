@@ -9,10 +9,10 @@ one model per number of knots.
 
 ## Cases
 
-  | Case                                        | Model                                                               | Data                  | Start                                                                                    |
-  | ------------------------------------------- | ------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------- |
-  | A: `cubic_natural`, $k = 3$                  | natural cubic spline birth, logistic death with floor, 3 free knots | one group, date ranges | the ladder's forward-pass seeds: the $k - 1$ spline fit and the $k$ piecewise-linear fit |
-  | B: `pchip`, $k = 4$ | pchip birth, scaled death curve, 4 knots                                | several groups          | the ladder's own fit of this model, insertion scan included                     |
+  | Case                                        | Model                                                               | Data                   | Start                                                                                    |
+  | ------------------------------------------- | ------------------------------------------------------------------- | ---------------------  | ---------------------------------------------------------------------------------------- |
+  | A: `cubic_natural`, $k = 3$                 | natural cubic spline birth, logistic death with floor, 3 free knots | one group, date ranges | the ladder's forward-pass seeds: the $k - 1$ spline fit and the $k$ piecewise-linear fit |
+  | B: `pchip`, $k = 4$                         | pchip birth, scaled death curve, 4 knots                            | several groups         | the ladder's own fit of this model, insertion scan included                              |
 
 Re-evaluating each stored optimum from the exported case
 reproduces the stored log-likelihood to within $10^{-10}$.
@@ -61,11 +61,11 @@ The case A rows are four benchmark fits, one per birth kind, with $k = 3$ free k
   | synthetic, cubic_hermite              | 1e-11 / 2e-10  | 0e+00 / 1e-14 | 0e+00 / 1e-14 |
   | synthetic, cubic_hermite (both rates) | 6e-14 / 2e-13  | 0e+00 / 3e-13 | 0e+00 / 5e-13 |
   | synthetic, logistic death             | 2e-10 / 3e-08  | 0e+00 / 2e-12 | 0e+00 / 5e-13 |
-  | A, pl                      | 9e-11 / 8e-10  | 4e-12 / 3e-10 | 4e-12 / 3e-10 |
-  | A, pchip                | 5e-09 / 2e-08  | 7e-12 / 3e-10 | 2e-11 / 3e-10 |
-  | A, cubic_natural        | 2e-09 / 2e-08  | 1e-10 / 7e-09 | 8e-11 / 8e-09 |
-  | A, cubic_clamped        | 4e-09 / 2e-07  | 1e-10 / 2e-07 | 9e-11 / 1e-07 |
-  | B, pchip, k = 4          | 5753.8 / 10200 | 7e-02 / 1e+03 | 2e-02 / 7e+02 |
+  | A, pl                                 | 9e-11 / 8e-10  | 4e-12 / 3e-10 | 4e-12 / 3e-10 |
+  | A, pchip                              | 5e-09 / 2e-08  | 7e-12 / 3e-10 | 2e-11 / 3e-10 |
+  | A, cubic_natural                      | 2e-09 / 2e-08  | 1e-10 / 7e-09 | 8e-11 / 8e-09 |
+  | A, cubic_clamped                      | 4e-09 / 2e-07  | 1e-10 / 2e-07 | 9e-11 / 1e-07 |
+  | B, pchip, k = 4                       | 5753.8 / 10200 | 7e-02 / 1e+03 | 2e-02 / 7e+02 |
 
 On every case but the last, 8 nodes already change the log-likelihood by less than $10^{-8}$.
 Case B spans 2 400 years with knots at least 50 years apart;
@@ -169,18 +169,18 @@ by the cause at the recorded point:
 
   | Case     | Cause            | Fits | Converged | Worst change in $\ell$ | Gain over 0.05 | Median gain | Wall (s) | Recorded wall (s) |
   | -------- | ---------------- | ---- | --------- | ---------------------- | -------------- | ----------- | -------- | ----------------- |
-  | B | converged before | 42   | 42        | 0                      | 0              | 0           | 29       | 610               |
-  | B | tie              | 29   | 29        | 0                      | 25             | 4.88        | 267      | 368               |
-  | B | end slope        | 10   | 10        | 0                      | 9              | 8.69        | 78       | 83                |
-  | B | bound            | 22   | 21        | 0                      | 0              | 0.006       | 325      | 843               |
-  | B | none             | 31   | 30        | 0                      | 10             | 0.011       | 464      | 1 067             |
-  | B | all              | 134  | 132       | $-2 \times 10^{-7}$    |                |             | 1 162    | 2 971             |
-  | A | converged before | 204  | 204       | 0                      | 0              | 0           | 33       | 474               |
-  | A | tie              | 39   | 35        | 0                      | 28             | 1.35        | 85       | 251               |
-  | A | end slope        | 15   | 15        | 0                      | 14             | 3.51        | 34       | 103               |
-  | A | bound            | 1    | 0         | 0                      | 1              | 0.66        | 4        | 4                 |
-  | A | none             | 9    | 1         | 0                      | 4              | 0.021       | 21       | 21                |
-  | A | all              | 268  | 255       | $-3.4 \times 10^{-6}$  |                |             | 177      | 853               |
+  | B        | converged before | 42   | 42        | 0                      | 0              | 0           | 29       | 610               |
+  | B        | tie              | 29   | 29        | 0                      | 25             | 4.88        | 267      | 368               |
+  | B        | end slope        | 10   | 10        | 0                      | 9              | 8.69        | 78       | 83                |
+  | B        | bound            | 22   | 21        | 0                      | 0              | 0.006       | 325      | 843               |
+  | B        | none             | 31   | 30        | 0                      | 10             | 0.011       | 464      | 1 067             |
+  | B        | all              | 134  | 132       | $-2 \times 10^{-7}$    |                |             | 1 162    | 2 971             |
+  | A        | converged before | 204  | 204       | 0                      | 0              | 0           | 33       | 474               |
+  | A        | tie              | 39   | 35        | 0                      | 28             | 1.35        | 85       | 251               |
+  | A        | end slope        | 15   | 15        | 0                      | 14             | 3.51        | 34       | 103               |
+  | A        | bound            | 1    | 0         | 0                      | 1              | 0.66        | 4        | 4                 |
+  | A        | none             | 9    | 1         | 0                      | 4              | 0.021       | 21       | 21                |
+  | A        | all              | 268  | 255       | $-3.4 \times 10^{-6}$  |                |             | 177      | 853               |
 
 No fit ends more than $10^{-4}$ below its recorded log-likelihood.
 The 13 case A fits that do not converge all have a birth rate of 7 to 12 per year at year 0; the five best placements have none above 1.
@@ -190,8 +190,8 @@ From a shared warm start instead of the recorded end point, against the L-BFGS-B
 
   | Case     | Fits | Converged | Converged without the finish | Better by over 0.05 | Worse by over 0.05 | Wall (s) | Wall without (s) |
   | -------- | ---- | --------- | ---------------------------- | ------------------- | ------------------ | -------- | ---------------- |
-  | B | 27   | 27        | 10                           | 6                   | 1 (0.16)           | 502      | 570              |
-  | A | 90   | 89        | 72                           | 19                  | 0                  | 117      | 95               |
+  | B        | 27   | 27        | 10                           | 6                   | 1 (0.16)           | 502      | 570              |
+  | A        | 90   | 89        | 72                           | 19                  | 0                  | 117      | 95               |
 
 The finish makes the profile values reliable; it does not make a single fit much faster.
 

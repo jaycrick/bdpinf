@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-17
+
 ### Added
 
 - `inference.knots.cross_kind_start`: natural parameters of a model of one rate kind from a fit of another (`cubic_natural` to `cubic_clamped` exactly; piecewise-linear to `pchip` or `cubic_natural` approximately), repaired so that no rate is negative.

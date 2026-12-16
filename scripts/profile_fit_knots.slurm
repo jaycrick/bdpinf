@@ -12,9 +12,8 @@
 #     EXTRA_PYTHONPATH=$HOME/git_repos/<application repo>/src \
 #     sbatch scripts/profile_fit_knots.slurm
 #
-# Sizing: a one-sweep brent run of a cubic_natural k = 3 case
-# took 13-18 min on a laptop at about 3.3 cores busy; a full search is
-# expected to take hours, so 24 h is the cap.
+# Sizing: searches of pchip cases with k = 4 to 6 took up to 70 min and
+# 2.8 GB, at 1 to 2 cores busy. De-profile runs take the longest (76 min at k = 3).
 #
 # Logs: logs/slurm-profile-fit-knots-%A_%a-%N.log.
 #SBATCH --job-name=profile-fit-knots
@@ -22,9 +21,9 @@
 #SBATCH --partition=sapphire
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=16G
-#SBATCH --time=24:00:00
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=4G
+#SBATCH --time=03:00:00
 #SBATCH --array=0-2
 #SBATCH --output=logs/slurm-profile-fit-knots-%A_%a-%N.log
 

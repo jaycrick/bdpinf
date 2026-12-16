@@ -18,6 +18,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 mkdir -p logs
+export PATH="$HOME/.local/bin:$PATH"
+# once, on the login node: the jobs use `uv run --no-sync`
+uv sync
 
 job_name="bdpinf-render"
 
