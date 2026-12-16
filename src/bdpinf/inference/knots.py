@@ -1209,16 +1209,17 @@ def _search(
             for n, (r, x) in found.items()
         }
         return checked, job, False
-    logger.warning(
-        "fit_knots: the search at %d nodes differs from %d nodes by more than %g "
-        "or ranks the methods differently (search, full): %s; "
-        "rerunning the search at %d nodes",
-        job.fit_kwargs["n_nodes"],
-        full_nodes,
-        node_tol,
-        {n: (found[n][0].log_likelihood, full[n]) for n in found},
-        full_nodes,
+    message = (
+        f"fit_knots: the search at {job.fit_kwargs['n_nodes']} nodes differs from "
+        f"{full_nodes} nodes by more than {node_tol:g} or ranks the methods "
+        "differently (search, full): "
+        f"{ {n: (found[n][0].log_likelihood, full[n]) for n in found} }; "
+        f"rerunning the search at {full_nodes} nodes"
     )
+    # ``bdpinf`` installs a ``NullHandler``, so a log record alone is dropped
+    # unless the application configures logging; a warning always reaches stderr.
+    logger.warning(message)
+    warnings.warn(message, UserWarning, stacklevel=3)
     free_idx = job.free_idx
     rerun = _rerun_job(job, found, free_idx, full_nodes)
     return _run_all(rerun, names, n_workers), rerun, True
@@ -1361,9 +1362,10 @@ def fit_knots(  # noqa: PLR0913  # public entry point: documented keyword option
         ``n_nodes``.
         If any value differs from its search value by more than ``node_tol``,
         or the methods rank differently (methods within ``node_tol`` of each
-        other count as tied), a warning is logged and the search is rerun at
-        ``n_nodes``, started from the placements and rates the first search
-        found (see ``starts`` and ``start_rates``).
+        other count as tied), a warning is logged and issued as a ``UserWarning``,
+        and the search is rerun at ``n_nodes``,
+        started from the placements and rates the first search found
+        (see ``starts`` and ``start_rates``).
         ``None`` searches at ``n_nodes`` with no check, as do models with
         piecewise-constant rates, whose likelihood needs no quadrature.
         Eight nodes lose accuracy where a rate times a segment length is

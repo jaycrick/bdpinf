@@ -86,10 +86,41 @@ Linear and constant models never take this step, and `fit(..., constrained=False
 `fit_knots` stops Newton after ten iterations in each profile fit over a fixed placement and finishes it on the constrained solver; every joint fit that competes for the final choice (all methods, the polished candidates and the user `starts`) and the final fit run the constrained solver too, so placements are ranked by constrained log-likelihoods.
 The joint fits take the knots as increasing times with the minimum spacing built in, so they stay in the feasible placements.
 The search runs at `search_nodes=8` quadrature nodes per segment and the final fit at `n_nodes` (32 by default).
-`fit_knots` re-evaluates each method's best fit at `n_nodes` and, if a value is off by more than `node_tol` (0.05) or the methods rank differently, reruns the search at `n_nodes` from that result, with a logged warning.
+`fit_knots` re-evaluates each method's best fit at `n_nodes` and, if a value is off by more than `node_tol` (0.05) or the methods rank differently, reruns the search at `n_nodes` from that result, with a logged warning and a `UserWarning`.
 Eight nodes lose accuracy where a rate times a segment length is large, for example a birth rate near 2 per year over 1 500 years.
 
 An optimum on the wall means the fitted rate touches zero; this is evidence that a linear or `pchip` rate is the better description.
+
+### Kinks and bounds of `pchip`
+
+With the knot times fixed, a `pchip` rate is a smooth function of its knot values except on three kinds of hyperplane, where a branch of the slope formula changes (`pchip_kink_rows`):
+
+- a **tie**, two neighbouring values equal ($v_{j+1} = v_j$): the inner slope at the knots on either side switches between the harmonic mean and zero;
+- the three-point end slope $s = ((2h_0 + h_1)\delta_0 - h_0\delta_1)/(h_0 + h_1)$ **at zero**, where it changes sign and the slope is set to zero;
+- the end slope **at three secants**, $s = 3\delta_0$ while $\delta_0$ and $\delta_1$ differ in sign, where the slope is clipped.
+
+The likelihood is continuous but not differentiable on each of them, and every one is a linear equation in the knot values.
+Newton's method on the log scale cannot stop on a kink, and a rate that runs to a bound (zero, or the cap of an `interval` parameter) is at infinity on the log or logit scale, so a stalled fit crawls for hundreds of iterations.
+The maximum likelihood estimate often sits on one or the other.
+
+When a fit of a `pchip` rate with fixed knot times has not met the gradient test after the first trust-region run, `fit` finishes it in the natural rates, scaled by their size (`bdpinf.inference.pchip_finish`), where kinks and bounds are linear.
+The fixed values and equality groups of the caller still hold, because the unknowns are the free rates.
+
+1. Every kink and bound the iterate has reached (within a relative $10^{-4}$ of a kink; within a thousandth of a bound while the likelihood still rises towards it; or, while Newton's method is crawling, where its own Newton step would cross it) is held as an equation of an active set.
+2. A trust-region Newton method runs on the free directions of the held set.
+3. Each held row is tested: if the log-likelihood rises by more than $10^{-7}$ on moving off it (both sides of a kink, the inside of a bound), the row is released and the iterate steps off it.
+   A row is released at most once.
+4. The finish has **converged** when the Newton decrement on the free directions is below $10^{-3}$, the reduced Hessian is positive semi-definite to $10^{-6}$ of its largest eigenvalue, and no held row is released.
+   `FitResult.convergence_test` states which test `converged` rests on (`"gradient"`, `"constrained KKT"`, or the statement of the finish).
+5. The finish never returns a point whose negative log-likelihood is more than $10^{-8}$ above the one it started from; then the stalled point is returned, not converged.
+
+A rate held at its lower bound is reported a distance `BOUND_FLOOR` ($10^{-9}$ of the median rate) above it, so that its logarithm, the gradient, the Hessian and any warm start stay finite.
+The log-likelihood does not depend on the floor to within $10^{-5}$ (a rate at $10^{-7}$ and at $10^{-11}$ of the median give the same fit).
+`FitResult` reports `held_kinks` (for example `"birth knot2 = knot3"`) and `held_bounds` (`"birth.knot0 lower"`); `at_interior_optimum` is false, and the covariance does not describe the sampling spread, as at the non-negativity wall.
+`n_free` is unchanged.
+Joint fits that include free knot times take the ordinary path.
+
+An equality group may tie parameters with an `interval` transform (a capped rate) if their bounds agree; only knot times (`tau<k>`) cannot be tied.
 
 ## Nesting
 

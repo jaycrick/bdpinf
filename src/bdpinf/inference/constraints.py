@@ -9,6 +9,7 @@ Parameters are referred to by name (see
 """
 
 import dataclasses
+import re
 from collections.abc import Mapping, Sequence
 
 import jax
@@ -21,6 +22,7 @@ from bdpinf.inference.rate_models import Param
 __all__ = ["CompiledConstraints", "Constraints"]
 
 _MIN_GROUP_SIZE = 2
+_KNOT_TIME = re.compile(r"^tau\d+$")
 IDENTITY_CODE = 0
 LOG_CODE = 1
 LOGIT_CODE = 2
@@ -47,7 +49,8 @@ class Constraints:
     equal : Sequence[Sequence[str]]
         Groups of at least two parameter names that must be equal.
         A parameter may not appear in a group and in ``fixed``.
-        Free knot times (``tau<k>``) cannot be tied.
+        Knot times (named ``tau<k>``) cannot be tied.
+        Bounded (``interval``) rate parameters can, if their bounds agree.
 
     Examples
     --------
@@ -128,7 +131,6 @@ def _resolve_fixed(
 
 def _group_members(
     group: Sequence[str],
-    params: Sequence[Param],
     index: Mapping[str, int],
     fixed_index: Mapping[int, float],
     seen: set[int],
@@ -149,7 +151,7 @@ def _group_members(
         if i in seen:
             msg = f"Parameter '{name}' appears in more than one group"
             raise ValueError(msg)
-        if params[i].transform == "interval":
+        if _KNOT_TIME.match(name):
             msg = f"Parameter '{name}' is a knot time and cannot be tied"
             raise ValueError(msg)
         seen.add(i)
@@ -170,6 +172,11 @@ def _check_group_compatible(
     ):
         msg = f"Equality group {list(group)} mixes different minimum values"
         raise ValueError(msg)
+    if params[members[0]].transform == "interval" and (
+        len({(params[i].lower, params[i].upper) for i in members}) > 1
+    ):
+        msg = f"Equality group {list(group)} mixes different bounds"
+        raise ValueError(msg)
 
 
 def _equality_representatives(
@@ -182,7 +189,7 @@ def _equality_representatives(
     representative = list(range(len(params)))
     seen = set(fixed_index)
     for group in equal:
-        members = _group_members(group, params, index, fixed_index, seen)
+        members = _group_members(group, index, fixed_index, seen)
         _check_group_compatible(group, members, params)
         head = min(members)
         for i in members:

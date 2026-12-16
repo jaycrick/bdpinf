@@ -141,7 +141,10 @@ class TestSearchNodes:
             return {k: v + 1.0 for k, v in real(job, found, n_nodes).items()}
 
         monkeypatch.setattr(knots_module, "_node_values", off)
-        with caplog.at_level(logging.WARNING, logger=knots_module.logger.name):
+        with (
+            caplog.at_level(logging.WARNING, logger=knots_module.logger.name),
+            pytest.warns(UserWarning, match="rerunning the search"),
+        ):
             result = fit_knots(data, model, **_COARSE)
         assert calls == [knots_module.DEFAULT_NODES]
         assert any("rerunning the search" in r.message for r in caplog.records)
