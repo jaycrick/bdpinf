@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `pyproject.toml`: bdsurv pinned to v0.13.0.
 - `inference.Constraints`: a parameter on an `interval` transform (a capped rate) can be tied in an equality group if its bounds agree with its partners'; knot times (`tau<k>`) are still refused, now by name rather than by transform.
 - `inference.fit_knots`: profile fits of spline rates stop Newton after ten iterations and finish on the constrained solver, so placements are compared at their constrained values rather than at unconverged ones.
 - `inference.fit_knots`: joint fits of rates and knots use increasing knot times with `min_spacing` built in (piecewise-constant rates keep the plain form), so they no longer drift out of the feasible placements; `"brent"` starts from the best profiled start.
