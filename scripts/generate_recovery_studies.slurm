@@ -11,7 +11,7 @@
 # render_cpu_parallel.slurm's notebooks, so this requests a similar
 # many-core allocation.
 #
-# Usage (from the repo root, on an HPC login node):
+# Usage (from the repo root, after `uv sync` once on the login node):
 #   sbatch scripts/generate_recovery_studies.slurm
 #
 # Adjust --account/--partition for your allocation if different.
@@ -29,6 +29,8 @@
 # this. %N disambiguates jobs submitted from different HPC clusters, since
 # %j alone is only unique within one SLURM controller.
 #SBATCH --job-name=generate-recovery-studies
+#SBATCH --partition=sapphire
+#SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem-per-cpu=2G
@@ -36,8 +38,8 @@
 #SBATCH --output=logs/slurm-generate-recovery-studies-%j-%N.log
 
 set -euo pipefail
+trap 'my-job-stats -a -n -s || true' EXIT
+export PATH="$HOME/.local/bin:$PATH"
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
 
-uv sync
-
-uv run python scripts/generate_recovery_studies.py
+uv run --no-sync python scripts/generate_recovery_studies.py

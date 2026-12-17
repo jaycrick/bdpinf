@@ -15,7 +15,7 @@
 # 09_subcritical_splitting.qmd) still simulate/fit inline, so this job keeps a
 # generous time budget; retune --time after measuring the refactored renders.
 #
-# Usage (from the repo root, on an HPC login node):
+# Usage (from the repo root, after `uv sync` once on the login node):
 #   sbatch scripts/render_cpu_parallel.slurm
 #
 # Adjust --account/--partition and --cpus-per-task for your allocation; these
@@ -41,6 +41,8 @@
 # different HPC clusters, since %j alone is only unique within one SLURM
 # controller.
 #SBATCH --job-name=render-cpu-parallel
+#SBATCH --partition=sapphire
+#SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem-per-cpu=3G
@@ -48,11 +50,11 @@
 #SBATCH --output=logs/slurm-cpu-parallel-%j-%N.log
 
 set -euo pipefail
+trap 'my-job-stats -a -n -s || true' EXIT
+export PATH="$HOME/.local/bin:$PATH"
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
 
 module load quarto/1.8.26-x64
-
-uv sync
 
 NOTEBOOKS=(
   qmd_scripts/validation/single_epoch/
@@ -62,5 +64,5 @@ NOTEBOOKS=(
 
 for notebook in "${NOTEBOOKS[@]}"; do
   echo "=== Rendering ${notebook} ==="
-  uv run quarto render "${notebook}" --cache-refresh
+  uv run --no-sync quarto render "${notebook}" --cache-refresh
 done

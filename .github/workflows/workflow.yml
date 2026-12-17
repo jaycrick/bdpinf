@@ -34,6 +34,7 @@ jobs:
 
   slow:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
 
@@ -44,6 +45,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev --frozen
 
-      # Two workers: each JAX process peaks near 2 GB, well inside 16 GB.
+      # Two workers peak near 10 GB together; tests/conftest.py frees JAX's
+      # compiled functions after each file, without which they pass 16 GB.
       - name: Slow tests
         run: uv run pytest -m slow -n 2 --durations=20

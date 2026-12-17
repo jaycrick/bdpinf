@@ -34,6 +34,7 @@ _LAYERS: dict[str, int] = {
     "bdpinf.inference.fitting": 3,
     "bdpinf.inference.knots": 3,
     "bdpinf.inference.likelihood": 3,
+    "bdpinf.inference.pchip_finish": 3,
     "bdpinf.inference.persistence": 3,
     "bdpinf.inference.rate_models": 3,
     "bdpinf.inference.selection": 3,

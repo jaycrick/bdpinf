@@ -51,6 +51,7 @@ from bdpinf.inference.likelihood import (
     check_groups_conditioning,
     stack_groups,
 )
+from bdpinf.inference.pchip_finish import FINISH_TEST, FinishOutcome, make_finisher
 from bdpinf.inference.rate_models import BirthDeathModel
 from bdpinf.inference.uncertainty import covariance_from_hessian
 from bdpinf.models.math_general import DEFAULT_NODES
@@ -85,7 +86,7 @@ For a rate with a minimum value this is the log of its excess over the minimum.
 """
 
 FitMethod = Literal["trust-exact", "L-BFGS-B"]
-FitResultMethod = Literal["trust-exact", "L-BFGS-B", "SLSQP+KKT"]
+FitResultMethod = Literal["trust-exact", "L-BFGS-B", "SLSQP+KKT", "pchip-newton"]
 
 _METHODS: tuple[str, ...] = get_args(FitMethod)
 _MIN_GROUP = 2
@@ -178,7 +179,27 @@ class FitResult:
         Log-likelihood of each independent group at the estimate, in the order
         of the data (length 1 for a bare :class:`AgeData`); they sum to
         ``log_likelihood``.
+    held_kinks : tuple[str, ...]
+        Kinks of a ``pchip`` rate (two neighbouring knot values equal, or an end
+        slope at zero or at three times the end secant) on which the finish of
+        :mod:`bdpinf.inference.pchip_finish` holds the estimate, for example
+        ``"birth knot2 = knot3"``.
+        The likelihood is not differentiable there.
+    held_bounds : tuple[str, ...]
+        Parameters the finish holds at a bound, for example
+        ``"birth.knot0 lower"`` or ``"birth.knot0 upper"``.
+        A rate held at its lower bound is reported a tiny distance above it
+        (``BOUND_FLOOR`` of the median rate), so that its logarithm is finite.
+    convergence_test : str
+        The test that ``converged`` rests on: ``"gradient"`` (the per-observation
+        gradient norm), ``"constrained KKT"``, the statement of the finish
+        (``pchip_finish.FINISH_TEST``), or ``""`` if the fit did not converge.
 
+    Notes
+    -----
+    With a held kink or bound the estimate is not an interior optimum, and the
+    covariance (a Hessian of the transformed likelihood at a non-smooth or
+    boundary point) does not describe its sampling spread, as for ``at_guard``.
     """
 
     model: BirthDeathModel
@@ -208,6 +229,9 @@ class FitResult:
     active_constraints: tuple[str, ...] = ()
     constrained_optimum: bool = False
     group_log_likelihoods: tuple[float, ...] = ()
+    held_kinks: tuple[str, ...] = ()
+    held_bounds: tuple[str, ...] = ()
+    convergence_test: str = ""
 
     @property
     def success(self) -> bool:
@@ -285,6 +309,9 @@ class FitResult:
             "reduced_hessian_min_eig": self.reduced_hessian_min_eig,
             "active_constraints": list(self.active_constraints),
             "constrained_optimum": self.constrained_optimum,
+            "held_kinks": list(self.held_kinks),
+            "held_bounds": list(self.held_bounds),
+            "convergence_test": self.convergence_test,
             "group_log_likelihoods": list(self.group_log_likelihoods),
             "n_iter": self.n_iter,
             "n_function_evals": self.n_function_evals,
@@ -505,6 +532,10 @@ class _RunOutcome:
     message: str
     method: FitResultMethod
     history: list[float]
+    certified: bool = False
+    held_kinks: tuple[str, ...] = ()
+    held_bounds: tuple[str, ...] = ()
+    test: str = ""
 
 
 def _run_optimizer(
@@ -574,8 +605,14 @@ def _optimise_start(
     method: FitMethod,
     grad_tol: float,
     max_iter: int,
+    finish: Callable[[NDArray[np.float64], float], FinishOutcome | None] | None = None,
 ) -> _RunOutcome:
-    """Optimise from one start, falling back across methods if it stalls."""
+    """Optimise from one start, falling back across methods if it stalls.
+
+    With a ``finish`` (see :func:`bdpinf.inference.pchip_finish.make_finisher`),
+    a stalled first run is finished in natural rates instead of by the other
+    methods: the finish's point if it is no worse, else the stalled point.
+    """
 
     def attempt(start: NDArray[np.float64], how: str) -> _RunOutcome | None:
         try:
@@ -601,6 +638,10 @@ def _optimise_start(
     first = attempt(x0, method)
     if first is not None and first.grad_norm <= grad_tol and first.nll < _PENALTY:
         return first
+    if finish is not None:
+        done = _finish_stall(first, x0, value_and_grad, method, finish)
+        if done is not None:
+            return done
     best = first or _RunOutcome(
         x0, _PENALTY, float("inf"), 0, 0, "optimiser failed", method, []
     )
@@ -617,6 +658,69 @@ def _optimise_start(
         if best.grad_norm <= grad_tol:
             break
     return best
+
+
+def _finish_stall(
+    first: _RunOutcome | None,
+    x0: NDArray[np.float64],
+    value_and_grad: Any,
+    method: FitMethod,
+    finish: Callable[[NDArray[np.float64], float], FinishOutcome | None],
+) -> _RunOutcome | None:
+    """Finish a stalled first run; ``None`` leaves it to the other methods.
+
+    A first run that failed outright (a non-finite Hessian at a rate near zero)
+    is a stall too: the finish starts from ``x0``, and if it finds nothing the
+    other methods still run.
+    """
+    if first is not None and first.nll < _PENALTY:
+        return _finished(first, finish)
+    base = _outcome_at(x0, value_and_grad, method)
+    if base is None:
+        return None
+    done = _finished(base, finish)
+    return None if done is base else done
+
+
+def _outcome_at(
+    x: NDArray[np.float64], value_and_grad: Any, method: FitMethod
+) -> _RunOutcome | None:
+    """Evaluate ``x`` as a zero-iteration outcome; ``None`` if it is not finite."""
+    value, grad = value_and_grad(jnp.asarray(x))
+    nll, grad = float(value), np.asarray(grad, dtype=np.float64)
+    if nll >= _PENALTY or not np.all(np.isfinite(grad)):
+        return None
+    return _RunOutcome(
+        x, nll, float(np.linalg.norm(grad)), 0, 1, "start", method, [nll]
+    )
+
+
+def _finished(
+    first: _RunOutcome,
+    finish: Callable[[NDArray[np.float64], float], FinishOutcome | None],
+) -> _RunOutcome:
+    """``first`` after the natural-rate finish; ``first`` itself if that fails."""
+    try:
+        done = finish(first.x, first.nll)
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError) as exc:
+        logger.debug("finish failed: %s", exc)
+        done = None
+    if done is None or done.nll > first.nll + 1e-8:
+        return first
+    return _RunOutcome(
+        x=done.x,
+        nll=done.nll,
+        grad_norm=done.grad_norm,
+        n_iter=first.n_iter + done.n_iter,
+        n_evals=first.n_evals + done.n_evals,
+        message=done.message,
+        method="pchip-newton",
+        history=[*first.history, done.nll],
+        certified=done.converged,
+        held_kinks=done.kinks,
+        held_bounds=done.bounds,
+        test=FINISH_TEST if done.converged else "",
+    )
 
 
 _MIN_BUCKET = 32
@@ -641,6 +745,7 @@ _MAX_CACHED_OBJECTIVES = 32
 
 
 _HESSIAN_MODES = ("fwd-fwd", "fwd-rev", "fd-grad")
+DEFAULT_HESSIAN_MODE = "fwd-rev"
 _FD_STEP = 1e-5
 
 
@@ -648,8 +753,9 @@ def _hessian_function(penalised: Callable[..., jax.Array], mode: str) -> Any:
     """Return the Hessian of ``penalised`` in its first argument.
 
     ``"fwd-fwd"`` is exact and compiles quickly for small models, but its
-    compile time and memory grow sharply with the number of rate segments;
-    ``"fwd-rev"`` differentiates the reverse-mode gradient forward;
+    run time, compile time and memory grow sharply with the number of rate segments;
+    ``"fwd-rev"`` (the default) differentiates the reverse-mode gradient forward
+    and runs a quarter to a sixth as long on spline rates;
     ``"fd-grad"`` takes central differences of the gradient, which needs no
     second-order compilation at all.
     """
@@ -686,7 +792,7 @@ def _objective(
     *,
     condition_on_survival: bool,
     n_nodes: int,
-    hessian_mode: str = "fwd-fwd",
+    hessian_mode: str = DEFAULT_HESSIAN_MODE,
 ) -> _Objective:
     """Return the jitted objective for this model and constraint structure.
 
@@ -827,6 +933,39 @@ def _prepare_problem(
     )
 
 
+def log_likelihood_at(  # mirrors the options of ``fit``
+    groups: Sequence[AgeData],
+    model: BirthDeathModel,
+    constraints: Constraints,
+    natural: ArrayLike,
+    *,
+    condition_on_survival: bool = True,
+    n_nodes: int = DEFAULT_NODES,
+    pad_to_bucket: bool = True,
+    hessian_mode: str = DEFAULT_HESSIAN_MODE,
+) -> float:
+    """Return the log-likelihood at a natural-scale parameter vector, unfitted.
+
+    Shares the jitted objective of :func:`fit`, so repeated calls with the same
+    model, constraints and ``n_nodes`` do not recompile.
+    Parameters that ``constraints`` fix or tie take the values the constraints
+    give; ``natural`` supplies the rest.
+    """
+    compiled = constraints.compile(model.params)
+    problem = _prepare_problem(
+        groups,
+        model,
+        compiled,
+        condition_on_survival=condition_on_survival,
+        n_nodes=n_nodes,
+        pad_to_bucket=pad_to_bucket,
+        hessian_mode=hessian_mode,
+        tol=1e-6,
+    )
+    free = jnp.asarray(compiled.reduce(np.asarray(natural, dtype=np.float64)))
+    return -float(problem.nll(free))
+
+
 def _first_start(
     problem: _Problem,
     init: InitSpec | None,
@@ -885,6 +1024,7 @@ def _run_starts(
     max_iter: int,
 ) -> tuple[list[_RunOutcome], list[StartSummary]]:
     """Optimise from every start, returning the outcomes and one summary per start."""
+    finish = make_finisher(problem, model, penalty=_PENALTY)
     outcomes: list[_RunOutcome] = []
     summaries: list[StartSummary] = []
     for u_start, was_swapped in starts:
@@ -895,18 +1035,24 @@ def _run_starts(
             method=method,
             grad_tol=problem.grad_tol,
             max_iter=max_iter,
+            finish=finish,
         )
         outcomes.append(out)
         summaries.append(
             StartSummary(
                 log_likelihood=-out.nll if out.nll < _PENALTY else float("-inf"),
-                converged=out.grad_norm <= problem.grad_tol,
+                converged=_met(out, problem.grad_tol),
                 n_iter=out.n_iter,
                 swapped=was_swapped,
                 params=_named_params(model, problem.compiled, out.x),
             )
         )
     return outcomes, summaries
+
+
+def _met(out: _RunOutcome, grad_tol: float) -> bool:
+    """Whether ``out`` passed its convergence test (the gradient, or the finish's)."""
+    return out.certified or (out.grad_norm <= grad_tol and out.nll < _PENALTY)
 
 
 class _Spread(NamedTuple):
@@ -1130,7 +1276,7 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
     compute_covariance: bool = True,
     n_nodes: int = DEFAULT_NODES,
     pad_to_bucket: bool = True,
-    hessian_mode: str = "fwd-fwd",
+    hessian_mode: str = DEFAULT_HESSIAN_MODE,
     constrained: bool = True,
 ) -> FitResult:
     r"""Fit a birth-death rate model to age data by maximum likelihood.
@@ -1200,7 +1346,9 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         ``"fd-grad"`` (central differences of the gradient, accurate to about
         1e-10 relative) needs no second-order compilation and was about 4 times
         faster per call than the exact forms on a 13-rate piecewise-linear
-        model; ``"fwd-fwd"`` (exact, the default) and ``"fwd-rev"`` are exact.
+        model; ``"fwd-rev"`` (exact, the default) and ``"fwd-fwd"`` are exact.
+        ``"fwd-rev"`` runs a quarter to a sixth as long as ``"fwd-fwd"`` for
+        spline rates, at the price of a longer first compilation.
 
     constrained : bool
         For a model with a spline rate (one exposing ``nonneg_margins``), run
@@ -1276,7 +1424,8 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         best = min(outcomes, key=lambda o: o.nll)
 
     x_best = best.x
-    converged = best.grad_norm <= problem.grad_tol and best.nll < _PENALTY
+    converged = _met(best, problem.grad_tol)
+    test = best.test if best.certified else ("gradient" if converged else "")
     natural = model.canonical(compiled.expand(jnp.asarray(x_best)))
     birth, death = model.rates(jnp.asarray(natural))
     guard = _GuardState()
@@ -1297,15 +1446,18 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
             best = guard.best
             x_best = best.x
             converged = guard.converged
+            test = "constrained KKT" if converged else ""
             natural = model.canonical(compiled.expand(jnp.asarray(x_best)))
             birth, death = model.rates(jnp.asarray(natural))
     spread = _covariances(
         problem, x_best, len(natural), converged=converged, compute=compute_covariance
     )
     boundary = _at_boundary(compiled, x_best)
+    held = bool(best.held_kinks or best.held_bounds) and guard.outcome is None
     interior = bool(
         converged
         and not guard.at_guard
+        and not held
         and not boundary
         and (spread.min_eig > 0 if spread.min_eig is not None else compiled.n_free == 0)
     )
@@ -1340,6 +1492,9 @@ def fit(  # noqa: PLR0913  # public entry point: documented keyword options
         group_log_likelihoods=tuple(
             float(v) for v in problem.group_values(jnp.asarray(x_best))
         ),
+        held_kinks=best.held_kinks if guard.outcome is None else (),
+        held_bounds=best.held_bounds if guard.outcome is None else (),
+        convergence_test=test,
     )
 
 

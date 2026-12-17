@@ -211,11 +211,9 @@ The spike
   There is no path to carrying the 30 executable notebooks' caching and bibliography
   into a great-docs-owned project.
 
-  *Update:* the research site originally used biblatex (`cite-method: biblatex`),
-  and an earlier version of this evaluation counted that as a further obstacle.
-  It now uses citeproc (commit `84dfdb5`), so the biblatex point no longer applies.
-  The two-site decision rests on the other two reasons alone:
-  great-docs has no `execute.cache` equivalent, and no `bibliography` equivalent,
+  Citations are not an obstacle, because the research site uses citeproc.
+  The two-site decision rests on these reasons alone:
+  great-docs has no `execute.cache` equivalent and no `bibliography` equivalent,
   and it overwrites manual edits to the `_quarto.yml` it generates.
 
 ## Decision
