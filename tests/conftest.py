@@ -7,9 +7,10 @@ import os
 # Must be set BEFORE any import that transitively imports jax.
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
@@ -18,6 +19,17 @@ import pytest
 from bdpinf.inference import BirthDeathModel, Constraints, FitResult
 from bdpinf.inference.fitting import StartSummary
 from bdpinf.process import BirthDeathProcess
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _free_compiled_functions() -> Iterator[None]:
+    """Drop JAX's compiled functions after each test file.
+
+    JAX keeps every compiled function, so a worker that runs many files grows
+    without bound: on Linux two workers on the slow suite pass 16 GB.
+    """
+    yield
+    jax.clear_caches()
 
 
 @pytest.fixture

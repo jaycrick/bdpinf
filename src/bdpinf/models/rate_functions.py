@@ -973,6 +973,97 @@ def _pchip_slopes(values: jax.Array, times: jax.Array) -> jax.Array:
     return jnp.concatenate([first[None], inner, last[None]])
 
 
+KINK_RTOL = 1e-4
+"""Relative distance to a branch of the pchip slopes that counts as reached."""
+
+
+def pchip_kink_rows(
+    values: Sequence[float] | np.ndarray,
+    knot_times: Sequence[float] | np.ndarray,
+    *,
+    rtol: float = KINK_RTOL,
+) -> list[tuple[str, np.ndarray]]:
+    r"""Linear equations that name the pchip kinks a set of knot values has reached.
+
+    The map from knot values to the slopes of :func:`_pchip_slopes` is
+    continuous but not smooth where a branch condition changes:
+
+    - ``tie j``: neighbouring values are equal, $v_{j+1} = v_j$
+      (the inner slopes at both knots, and an end slope, switch between the
+      harmonic mean and zero);
+    - ``end slope zero``: the three-point end slope
+      $s = ((2h_0 + h_1)\delta_0 - h_0\delta_1)/(h_0 + h_1)$
+      changes sign, and the slope is set to zero;
+    - ``end slope 3 secant``: $s = 3\delta_0$ while $\delta_0$ and $\delta_1$
+      differ in sign, where the slope is clipped to $3\delta_0$.
+
+    At fixed knot times each of these is one linear equation in the values, so a
+    fit that sits on a kink is a linearly constrained problem.
+    A row is returned when its condition holds to within ``rtol`` of the larger
+    value (of the larger secant, for the end slopes); the branch tests are those of
+    the rate code, including its sign tests.
+    The last end is handled like the first, with the roles of the neighbours
+    swapped.
+
+    Parameters
+    ----------
+    values : array-like
+        Knot values $v_0..v_n$ at the knot times, including any that are fixed.
+    knot_times : array-like
+        Knot times $0 = x_0 < \dots < x_n$, the grid of the pchip (it can end
+        before the observation window).
+    rtol : float
+        Relative tolerance of a condition.
+
+    Returns
+    -------
+    list of (str, ndarray)
+        A label and a row $r$ (length $n + 1$) for each equation $r \cdot v = 0$.
+        Labels are ``"tie j"`` for $v_j = v_{j+1}$, and ``"end slope zero first"``,
+        ``"end slope 3 secant first"`` and the same with ``last``.
+
+    """
+    v = np.asarray(values, dtype=np.float64)
+    x = np.asarray(knot_times, dtype=np.float64)
+    n = len(v) - 1
+    if n < 2 or len(x) != n + 1:  # two knots: both slopes are the secant
+        return []
+    h = np.diff(x)
+    delta = np.diff(v) / h
+
+    def secant_row(j: int) -> np.ndarray:
+        row = np.zeros(n + 1)
+        row[j + 1], row[j] = 1.0 / h[j], -1.0 / h[j]
+        return row
+
+    out: list[tuple[str, np.ndarray]] = []
+    for j in range(n):
+        if abs(v[j + 1] - v[j]) <= rtol * max(abs(v[j]), abs(v[j + 1])):
+            row = np.zeros(n + 1)
+            row[j + 1], row[j] = 1.0, -1.0
+            out.append((f"tie {j}", row))
+    for name, a, b in (("first", 0, 1), ("last", n - 1, n - 2)):
+        s_row = ((2 * h[a] + h[b]) * secant_row(a) - h[a] * secant_row(b)) / (
+            h[a] + h[b]
+        )
+        s = float(s_row @ v)
+        tol = rtol * max(abs(delta[a]), abs(delta[b]))
+        if abs(s) <= tol:
+            out.append((f"end slope zero {name}", s_row))
+        elif (
+            np.sign(delta[a]) != np.sign(delta[b])
+            and np.sign(s) == np.sign(delta[a])
+            and abs(abs(s) - 3.0 * abs(delta[a])) <= tol
+        ):
+            out.append(
+                (
+                    f"end slope 3 secant {name}",
+                    s_row - 3.0 * secant_row(a),
+                )
+            )
+    return out
+
+
 @dataclasses.dataclass(frozen=True)
 class PiecewiseCubicRate:
     r"""Rate that is a cubic Hermite polynomial in time within each epoch.

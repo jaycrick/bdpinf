@@ -225,7 +225,7 @@ class TestFitResultDefaults:
 
 
 class TestKnotSearch:
-    """Test the constrained step inside fit_knots (the final and joint fits)."""
+    """Test the constrained step inside fit_knots."""
 
     @pytest.mark.slow
     def test_fit_knots_clamped_spline_reports_verified_diagnostics(self) -> None:
@@ -247,12 +247,15 @@ class TestKnotSearch:
         assert np.isfinite(float(log_likelihood_rates(data, *model.rates(natural))))
 
     @pytest.mark.slow
-    def test_joint_candidates_are_constrained_and_profiles_plain(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        ("kind", "walled"), [("cubic_clamped", True), ("pchip", False)]
+    )
+    def test_profiles_are_constrained_only_for_walled_splines(
+        self, monkeypatch: pytest.MonkeyPatch, kind: str, walled: bool
     ) -> None:
         import bdpinf.inference.knots as knots_module
 
-        calls: list[tuple[bool, object, float]] = []
+        calls: list[tuple[bool, object, float, object]] = []
         real = knots_module.fit
 
         def spy(*args: object, **kwargs: object) -> FitResult:
@@ -263,20 +266,31 @@ class TestKnotSearch:
                 for k in constraints.fixed  # type: ignore[attr-defined]
             )
             calls.append(
-                (joint, kwargs.get("constrained", True), result.log_likelihood)
+                (
+                    joint,
+                    kwargs.get("constrained", True),
+                    result.log_likelihood,
+                    kwargs.get("n_nodes"),
+                )
             )
             return result
 
         monkeypatch.setattr(knots_module, "fit", spy)
         data = _data(1, [0.006, 0.004, 0.0015, 0.0], -0.000005)
         free = FreeKnots(2, _T, bounds=(100.0, 1100.0), min_spacing=100.0)
-        model = BirthDeathModel.spline(free, "cubic_clamped")
+        model = BirthDeathModel.spline(free, kind)
         result = fit_knots(data, model, constraints=_D15, seed=0)
+        profiles = [c for c in calls if not c[0]]
         joint = [c for c in calls if c[0]]
         assert joint
         assert all(c[1] is not False for c in joint)
-        assert any(c[1] is False for c in calls if not c[0])
-        assert result.log_likelihood >= max(c[2] for c in joint) - 1e-9
+        assert any(c[1] is walled for c in profiles)
+        assert walled is not any(c[1] is False for c in profiles)
+        # joint fits of the search keep the minimum gap; the final free fit may not
+        searched = [c[2] for c in joint if c[3] == result.search_nodes]
+        assert searched
+        # the search integrates with fewer nodes than the final fit
+        assert result.log_likelihood >= max(searched) - 1e-5
 
 
 def _year_data(weights: list[float], n: int = 200, seed: int = 3) -> AgeData:

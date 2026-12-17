@@ -71,6 +71,33 @@ class TestValidation:
         with pytest.raises(ValueError, match="mixes parameter transforms"):
             Constraints(equal=[["a", "b"]]).compile(params)
 
+    def test_capped_rates_can_be_tied(self) -> None:
+        params = (
+            Param("birth.knot0", "interval", 0.0, 10.0),
+            Param("birth.knot1", "interval", 0.0, 10.0),
+            Param("tau0", "interval", 20.0, 80.0),
+        )
+        compiled = Constraints(equal=[["birth.knot0", "birth.knot1"]]).compile(params)
+        assert compiled.n_free == 2
+        natural = np.asarray(compiled.expand(jnp.zeros(2)))
+        assert natural[0] == natural[1] == pytest.approx(5.0)
+
+    def test_capped_rates_with_different_caps_cannot_be_tied(self) -> None:
+        params = (
+            Param("birth.knot0", "interval", 0.0, 10.0),
+            Param("birth.knot1", "interval", 0.0, 5.0),
+        )
+        with pytest.raises(ValueError, match="mixes different bounds"):
+            Constraints(equal=[["birth.knot0", "birth.knot1"]]).compile(params)
+
+    def test_knot_times_are_recognised_by_name(self) -> None:
+        params = (
+            Param("tau0", "interval", 20.0, 80.0),
+            Param("tau1", "interval", 20.0, 80.0),
+        )
+        with pytest.raises(ValueError, match="knot time"):
+            Constraints(equal=[["tau0", "tau1"]]).compile(params)
+
 
 class TestExpandReduce:
     """Test the free <-> natural maps."""

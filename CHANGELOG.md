@@ -5,8 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-17
+
+### Added
+
+- `inference.knots.cross_kind_start`: natural parameters of a model of one rate kind from a fit of another (`cubic_natural` to `cubic_clamped` exactly; piecewise-linear to `pchip` or `cubic_natural` approximately), repaired so that no rate is negative.
+- `inference.fit_knots`: `knot_tol` (resolution of the `"brent"` search, in knot-time units) and `ll_tol` (default 0.01; the sweeps of `"brent"` stop when a sweep gains less).
+- `inference.fit_knots`: `search_nodes` (default 8) and `node_tol` (default 0.05).
+  The profile and joint fits of the search use `search_nodes` quadrature nodes per segment; the final fit and polish use `n_nodes`.
+  The best fit of each method is re-evaluated at `n_nodes`, and the search is rerun at `n_nodes` (with a logged warning and a `UserWarning`, since a log record alone is dropped when the application does not configure logging) if a value is off by more than `node_tol` or the methods rank differently.
+  `KnotFitResult` gains `search_nodes` and `node_fallback`; `search_nodes=None` searches at `n_nodes`.
+- `inference.fitting.log_likelihood_at`: log-likelihood at a parameter vector, sharing the jitted objective of `fit`.
+- `inference.fit`: a `pchip` birth or death rate with fixed knot times that stalls on a kink (two neighbouring values equal, or an end slope at zero or at three secants) or a bound (zero, or the cap of an `interval` rate) is finished in natural rates with those held as linear constraints (`inference.pchip_finish`), instead of by the L-BFGS-B and second trust-region stages.
+  `FitResult` gains `held_kinks`, `held_bounds` and `convergence_test`; `models.rate_functions.pchip_kink_rows` gives the equations.
+
 ### Changed
 
+- `pyproject.toml`: bdsurv pinned to v0.13.0.
+- `inference.Constraints`: a parameter on an `interval` transform (a capped rate) can be tied in an equality group if its bounds agree with its partners'; knot times (`tau<k>`) are still refused, now by name rather than by transform.
+- `inference.fit_knots`: profile fits of spline rates stop Newton after ten iterations and finish on the constrained solver, so placements are compared at their constrained values rather than at unconverged ones.
+- `inference.fit_knots`: joint fits of rates and knots use increasing knot times with `min_spacing` built in (piecewise-constant rates keep the plain form), so they no longer drift out of the feasible placements; `"brent"` starts from the best profiled start.
+- `inference.fit` and `inference.fit_knots`: the default `hessian_mode` is `"fwd-rev"` (the same Hessian to 1e-8 relative, a quarter to a sixth of the run time for spline rates); `"fwd-fwd"` and `"fd-grad"` remain options.
 - `models.math_populations`: `calculate_populations_log_pmf`, `population_geometric_parameter` and `calculate_populations_log_lik` always normalise and validate their inputs; the private `_skip_normalization` keyword is removed (jitted code uses `calculate_populations_log_lik_from_terms`).
 
 ## [0.12.0] - 2026-12-08
