@@ -157,6 +157,55 @@ The ladder calls the search repeatedly
 (forward pass, insertion seeds, restarts, up to three sweeps),
 and a sweep repeats while the log-likelihood improves by more than $10^{-3}$.
 
+## Production ladders on 0.12.0 and 0.13.0
+
+Two applications refitted their full ladders on 0.12.0 and on 0.13.0.
+The 0.13.0 runs also use the applications' own ladder changes
+(cubic rungs started from repaired linear fits, a coarse insertion scan refined next to its best positions)
+and knots at least 25 years apart (50 on 0.12.0);
+the ladders and Slurm requests are otherwise the same.
+The comparison is therefore of whole runs, not of bdpinf alone.
+
+Application 1 fits four corpora, one Slurm task (8 cores) per birth kind.
+Wall time per task, 0.12.0 → 0.13.0:
+
+  | Corpus | pl           | cubic_natural | cubic_clamped | pchip         |
+  | ------ | ------------ | ------------- | ------------- | ------------- |
+  | 1      | 28 h → 7.2 h | 86 h → 10.4 h | 81 h → 10.5 h | 71 h → 9.0 h  |
+  | 2      | 72 h → 6.3 h | 33 h → 8.2 h  | 26 h → 22.4 h | 5.8 h → 3.4 h |
+  | 3      | → 0.5 h      | → 1.4 h       | → 25.8 h      | → 0.9 h       |
+  | 4      | → 0.7 h      | → 3.0 h       | → 11.1 h      | → 2.1 h       |
+
+Corpora 3 and 4 took 0.7--4.2 h per task on 0.12.0.
+On 0.13.0 corpus 1's pl ladder goes to 10 knots (9 on 0.12.0)
+and corpus 2's cubic_clamped ladder to 5 (3 on 0.12.0);
+the other ladders cover the same knot counts.
+The longest task takes about 1.1 days on 0.13.0 and 3.6 days on 0.12.0,
+and on 0.13.0 the slowest tasks are cubic_clamped.
+There `thorough` de-profile runs the constrained post-step for every candidate placement
+of a spline that can dip below zero;
+one sweep at $k = 3$ on corpus 3 takes about 10.6 h.
+
+Application 2 fits a ladder of birth kinds and death models with up to 7 knots,
+then refits the best few models with `thorough`.
+The two runs share the same 75 ladder fits with at most 5 knots:
+
+  | Part                                    | 0.12.0  | 0.13.0 |
+  | --------------------------------------- | ------- | ------ |
+  | Ladder fits, $k \le 5$ (stored, summed) | 202.5 h | 90.5 h |
+  | of which $k = 5$                        | 113.2 h | 35.6 h |
+  | Refit, pchip, $k = 5$, flat death       | 26.6 h  | 4.5 h  |
+  | Refit, pl, $k = 5$, scaled death        | 6.0 h   | 3.5 h  |
+  | Refit, pl, $k = 5$, flat death          | 5.2 h   | 2.3 h  |
+
+The 0.13.0 ladder fits at 6 and 7 knots add 130.4 h.
+
+The faster runs do not lose fit quality.
+In application 1 the fits the two runs share gain up to 47 log-likelihood units on 0.13.0,
+and none loses more than 0.31.
+In application 2, of the 70 fits the two runs share, 43 gain more than 0.05 and 6 lose more than 0.05;
+four of those six sit at an upper bound on a rate.
+
 ## Stalled pchip fits
 
 A fixed-knot `pchip` fit stalls on a kink of the slope formula (two neighbouring values equal, an end slope at zero or at three secants) or on a rate at a bound, where Newton's method on the log scale crawls.
