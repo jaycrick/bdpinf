@@ -12,6 +12,9 @@ _output/
 _freeze/
 *.quarto_ipynb*
 
+# Machine-specific Slurm settings (account, job e-mail); see hpc.env.example.
+hpc.env
+
 # SLURM render logs --- diagnostics kept out of the _output/ render tree.
 logs/*
 !logs/.gitkeep

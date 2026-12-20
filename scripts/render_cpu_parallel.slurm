@@ -16,9 +16,10 @@
 # generous time budget; retune --time after measuring the refactored renders.
 #
 # Usage (from the repo root, after `uv sync` once on the login node):
-#   sbatch scripts/render_cpu_parallel.slurm
+#   scripts/hpc_sbatch scripts/render_cpu_parallel.slurm
 #
-# Adjust --account/--partition and --cpus-per-task for your allocation; these
+# The account comes from hpc.env (see hpc.env.example); adjust --partition
+# and --cpus-per-task for your allocation; these
 # notebooks scale with available cores (joblib's n_jobs=-1 uses os.cpu_count(),
 # which reflects the SLURM cpuset allocation).
 #
@@ -36,7 +37,8 @@
 # Logs land in repo-root logs/ (gitignored, kept out of the _output/ render
 # tree so they aren't clobbered by re-rendering or _output/-only rsyncs; see
 # README.md). The relative path requires submitting from the repo root ---
-# both scripts/render_all.sh / scripts/render_only.sh and a direct `sbatch`
+# both scripts/render_all.sh / scripts/render_only.sh and a direct
+# `scripts/hpc_sbatch`
 # from the repo root satisfy this. %N disambiguates jobs submitted from
 # different HPC clusters, since %j alone is only unique within one SLURM
 # controller.
