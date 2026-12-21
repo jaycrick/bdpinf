@@ -133,6 +133,10 @@ Result numbers from the accompanying paper (in preparation) appear as
 datasets consumed by the heaviest validation notebooks, chained via
 `scripts/render_all.sh` before `scripts/render_cpu_parallel.slurm` renders
 everything (including the Bayesian NUTS validation notebooks).
+Jobs are submitted through `scripts/hpc_sbatch`,
+which reads the Slurm account (and an optional job e-mail address) from `hpc.env` at the repo root.
+That file is gitignored, so each machine keeps its own:
+copy `hpc.env.example` to `hpc.env` and set `SBATCH_ACCOUNT`.
 GPU rendering
 was benchmarked and found 1.6×--8× *slower* than CPU on every config tested,
 so Bayesian notebooks render on CPU too; see

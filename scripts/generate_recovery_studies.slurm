@@ -12,9 +12,10 @@
 # many-core allocation.
 #
 # Usage (from the repo root, after `uv sync` once on the login node):
-#   sbatch scripts/generate_recovery_studies.slurm
+#   scripts/hpc_sbatch scripts/generate_recovery_studies.slurm
 #
-# Adjust --account/--partition for your allocation if different.
+# The account comes from hpc.env (see hpc.env.example); adjust --partition
+# if your allocation differs.
 #
 # Resource sizing (see job 26813050): 32 cpus / 64G / 30h completed in
 # 6:11:42 at 53.82% CPU efficiency (~17 cores average) and 56.16% memory
@@ -25,7 +26,7 @@
 # Logs land in repo-root logs/ (gitignored, kept out of the _output/ render
 # tree so they aren't clobbered by re-rendering or _output/-only rsyncs; see
 # README.md). The relative path requires submitting from the repo root ---
-# both scripts/render_all.sh and a direct `sbatch` from the repo root satisfy
+# both scripts/render_all.sh and a direct `scripts/hpc_sbatch` from the repo root satisfy
 # this. %N disambiguates jobs submitted from different HPC clusters, since
 # %j alone is only unique within one SLURM controller.
 #SBATCH --job-name=generate-recovery-studies

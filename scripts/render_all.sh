@@ -25,6 +25,6 @@ uv sync
 job_name="bdpinf-render"
 
 for job in scripts/generate_recovery_studies.slurm scripts/render_cpu_parallel.slurm; do
-  job_id=$(sbatch --parsable --dependency=singleton --job-name="${job_name}" "${job}")
+  job_id=$(scripts/hpc_sbatch --parsable --dependency=singleton --job-name="${job_name}" "${job}")
   echo "Submitted ${job} as job ${job_id} (chained on job-name ${job_name})"
 done

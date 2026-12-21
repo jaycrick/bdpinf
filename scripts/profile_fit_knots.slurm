@@ -10,7 +10,7 @@
 # Usage (from the repo root, after `uv sync` once on the login node):
 #   CASE=cases/example.pkl NAME=example \
 #     EXTRA_PYTHONPATH=$HOME/git_repos/<application repo>/src \
-#     sbatch scripts/profile_fit_knots.slurm
+#     scripts/hpc_sbatch scripts/profile_fit_knots.slurm
 #
 # Sizing: searches of pchip cases with k = 4 to 6 took up to 70 min and
 # 2.8 GB, at 1 to 2 cores busy. De-profile runs take the longest (76 min at k = 3).

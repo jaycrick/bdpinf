@@ -14,4 +14,4 @@ export PATH="$HOME/.local/bin:$PATH"
 # once, on the login node: the jobs use `uv run --no-sync`
 uv sync
 
-sbatch scripts/render_cpu_parallel.slurm
+scripts/hpc_sbatch scripts/render_cpu_parallel.slurm
